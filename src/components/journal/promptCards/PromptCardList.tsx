@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import type { FSMention, FSPart } from '../../../store/journalStore';
 import { useTheme } from '../../../theme/ThemeContext';
 import { CardEntrance } from '../CardEntrance';
+import { CardExit } from '../CardExit';
 import { promptOptionKey } from '../homePromptOptions';
 import { promptProvenanceLabel, resolveSubjectInfo } from '../promptCardModel';
 import type { PromptOption } from '../promptGenerator';
@@ -63,22 +64,29 @@ export function PromptCardList({
     <View style={styles.list}>
       {options.map((option, index) => {
         const key = promptOptionKey(option);
+        // goodparts-jss (MOT-07): "Stop asking this" folds the card away before it retires.
         const card = (
-          <PromptCard
+          <CardExit
             // Keyed by the option's stable key, not its index, so a prompt retiring does not
             // hand one card's mounted state to the card after it.
             key={key}
-            option={option}
-            provenance={promptProvenanceLabel(option, resolveSubjectInfo(option, parts, mentions))}
-            recordDisabled={recordDisabled || takeInFlight}
-            takeInFlight={takeInFlight}
-            onRecord={onRecord}
-            onOpen={onOpen}
-            onOpenSource={onOpenSource}
             onDismiss={onDismiss}
-            recordStatus={recordStatus?.key === key ? recordStatus.node : undefined}
-            isNew={option.id !== null && newIds?.has(option.id) === true}
-          />
+          >
+            {(leave) => (
+              <PromptCard
+                option={option}
+                provenance={promptProvenanceLabel(option, resolveSubjectInfo(option, parts, mentions))}
+                recordDisabled={recordDisabled || takeInFlight}
+                takeInFlight={takeInFlight}
+                onRecord={onRecord}
+                onOpen={onOpen}
+                onOpenSource={onOpenSource}
+                onDismiss={leave}
+                recordStatus={recordStatus?.key === key ? recordStatus.node : undefined}
+                isNew={option.id !== null && newIds?.has(option.id) === true}
+              />
+            )}
+          </CardExit>
         );
         if (!entrance) return card;
         // The wrapper takes the same key, so only a prompt new to the list plays its entrance.

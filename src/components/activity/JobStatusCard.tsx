@@ -6,6 +6,7 @@ import { statusTone, headlineStatus, headlineSubtext } from './activityDetailUti
 import { makeStyles } from './JobStatusCard.styles';
 import { useTheme } from '../../theme/ThemeContext';
 import { FontFamilies } from '../../design-tokens/typography';
+import { ProgressFill } from './ProgressFill';
 
 interface JobStatusCardProps {
   job: PipelineJob;
@@ -61,12 +62,7 @@ export function JobStatusCard({ job, stage }: JobStatusCardProps) {
       </View>
       {showProgressBar && (
         <View style={styles.overallTrack}>
-          <View
-            style={[styles.overallFill, {
-              width: `${Math.round(jobProgress(job) * 100)}%` as `${number}%`,
-              backgroundColor: tone,
-            }]}
-          />
+          <ProgressFill progress={jobProgress(job)} color={tone} style={styles.overallFill} />
         </View>
       )}
     </View>

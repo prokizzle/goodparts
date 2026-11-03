@@ -33,7 +33,7 @@ export function ProcessingRing({ size = 46, color }: ProcessingRingProps) {
     const loop = Animated.loop(
       Animated.timing(spin, {
         toValue: 1,
-        duration: Motion.spin,
+        duration: Motion.breathe,
         easing: Easing.linear,
         useNativeDriver: true,
       }),

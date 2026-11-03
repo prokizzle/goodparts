@@ -1,5 +1,5 @@
 import { AppState } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { loadEntriesWrittenIn, loadEntryFindings } from '../../../supabase/journal';
 import { mockPush } from './journalTabMocks';
@@ -86,6 +86,8 @@ describe('JournalTab, the Ago card (GOO-766)', () => {
   it('goes on its dismiss control and stays gone', async () => {
     await mount();
     await fireEvent.press(screen.getByRole('button', { name: 'Dismiss this past entry' }));
+    // The card folds away first (goodparts-jss), then its dismiss runs.
+    await waitFor(() => expect(screen.queryByText(EYEBROW)).toBeNull());
     await screen.rerender(<JournalTab />);
     expect(screen.queryByText(EYEBROW)).toBeNull();
     expect(loadEntriesWrittenIn).toHaveBeenCalledTimes(1);
@@ -121,6 +123,7 @@ describe('JournalTab, the Ago card (GOO-766)', () => {
     expect(screen.getByText('Your entry is ready')).toBeTruthy();
     expect(screen.queryByText(EYEBROW)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Dismiss entry summary' }));
-    expect(screen.getByText(EYEBROW)).toBeTruthy();
+    // The card folds away first (goodparts-jss), then its dismiss runs.
+    await waitFor(() => expect(screen.getByText(EYEBROW)).toBeTruthy());
   });
 });

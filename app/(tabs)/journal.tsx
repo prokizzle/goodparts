@@ -57,6 +57,7 @@ import { usePromptNewChips } from '../../src/hooks/usePromptNewChips';
 import { useReduceMotionLive } from '../../src/hooks/useReduceMotionLive';
 import { useScreenEntered } from '../../src/hooks/useScreenEntered';
 import { CardEntrance } from '../../src/components/journal/CardEntrance';
+import { CardExit } from '../../src/components/journal/CardExit';
 import { entranceReduceMotion } from '../../src/components/journal/cardEntranceMotion';
 import { accountDataKey } from '../../src/hooks/useResetOnAccountChange';
 import { loadEntryFindings } from '../../src/supabase/journal';
@@ -339,28 +340,38 @@ export default function JournalTab() {
           todayLabel={formatTodayLabel()}
           lastEntryLabel={lastEntryLabel}
         />
+        {/* goodparts-jss (MOT-07): a dismissed card folds away and the feed closes the gap. */}
         {oneLeft.visible && (
-          <TrialOneLeftNotice text={trialOneLeftLine(STAYS_READABLE_AFTER_TRIAL)} onDismiss={oneLeft.dismiss} />
+          <CardExit onDismiss={oneLeft.dismiss}>
+            {(leave) => <TrialOneLeftNotice text={trialOneLeftLine(STAYS_READABLE_AFTER_TRIAL)} onDismiss={leave} />}
+          </CardExit>
         )}
         {completionCard && (
-          <EntryCompletionCard
-            key={completionCard.entryId}
-            summary={completionCard.summary}
-            onOpen={() => openEntry(completionCard.entryId)}
-            onDismiss={dismissCompletion}
-            reduceMotion={reduceMotion}
-          />
+          <CardExit key={completionCard.entryId} onDismiss={dismissCompletion}>
+            {(leave) => (
+              <EntryCompletionCard
+                summary={completionCard.summary}
+                onOpen={() => openEntry(completionCard.entryId)}
+                onDismiss={leave}
+                reduceMotion={reduceMotion}
+              />
+            )}
+          </CardExit>
         )}
         {!completionCard && agoEcho && (
           <CardEntrance key={agoEcho.entryId} slot={0} reduceMotion={entranceReduce} ready={entranceReady}>
-            <AgoCard
-              echo={agoEcho}
-              onOpen={() => {
-                dismissAgo();
-                openEntry(agoEcho.entryId);
-              }}
-              onDismiss={dismissAgo}
-            />
+            <CardExit onDismiss={dismissAgo}>
+              {(leave) => (
+                <AgoCard
+                  echo={agoEcho}
+                  onOpen={() => {
+                    dismissAgo();
+                    openEntry(agoEcho.entryId);
+                  }}
+                  onDismiss={leave}
+                />
+              )}
+            </CardExit>
           </CardEntrance>
         )}
         {/* Surfaces a "these parts might be the same" merge candidate here so it's

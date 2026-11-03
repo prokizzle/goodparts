@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Easing } from 'react-native-reanimated';
+import { Motion } from '../../design-tokens/motion';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { RecordingWaveform } from './RecordingWaveform';
 import type { RecordingLevel } from '../../services/recordingLevel';
@@ -39,7 +41,17 @@ interface RecordingSheetProps {
   promptText?: string;
   /** Stop the take. Same fast-stop path the hero used: writes the WAV, enqueues, returns. */
   onStop: () => void;
+  /**
+   * The take has ended: slide the sheet down and out on a timing curve (goodparts-jss, MOT-02),
+   * while the new take enters at the top. The provider only sets this when motion is allowed.
+   */
+  closing?: boolean;
+  /** The sheet has finished sliding away; the provider unmounts it. */
+  onClosed?: () => void;
 }
+
+/** The sheet's slide out on Stop: the standard transition, a timing curve, never a spring. */
+export const RECORDING_SHEET_CLOSE_ANIMATION = { duration: Motion.gentle, easing: Easing.out(Easing.cubic) };
 
 /**
  * The global recording surface. Docked above the tab bar while a take is live, so
@@ -66,6 +78,8 @@ export function RecordingSheet({
   minimal = false,
   promptText,
   onStop,
+  closing = false,
+  onClosed,
 }: RecordingSheetProps) {
   const { colors, type } = useTheme();
   const sheetRef = useRef<BottomSheet>(null);
@@ -96,9 +110,14 @@ export function RecordingSheet({
     if (minimal) setExpanded(false);
   }, [minimal]);
 
+  // A sheet on its way out has no take left to stop.
   const handleStop = useCallback(() => {
-    onStop();
-  }, [onStop]);
+    if (!closing) onStop();
+  }, [closing, onStop]);
+
+  useEffect(() => {
+    if (closing) sheetRef.current?.close(RECORDING_SHEET_CLOSE_ANIMATION);
+  }, [closing]);
 
   return (
     <BottomSheet
@@ -112,6 +131,7 @@ export function RecordingSheet({
       onChange={(index) => {
         if (!minimal) setExpanded(isRecordingSheetExpanded(index));
       }}
+      onClose={onClosed}
       backgroundStyle={styles.sheetBackground}
       handleIndicatorStyle={styles.handle}
     >

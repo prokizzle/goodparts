@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { mockHome } from './journalTabMocks';
 import { beforeEachJournalTab, setState } from './journalTabHarness';
@@ -72,7 +72,8 @@ describe('home trial notice (GOO-1151)', () => {
     await act(async () => {
       fireEvent.press(screen.getByLabelText(TRIAL_ONE_LEFT_DISMISS));
     });
-    expect(screen.queryByText(LINE)).toBeNull();
+    // The card folds away first (goodparts-jss), then its dismiss runs.
+    await waitFor(() => expect(screen.queryByText(LINE)).toBeNull());
   });
 
   it('stays away once the account has seen it', async () => {

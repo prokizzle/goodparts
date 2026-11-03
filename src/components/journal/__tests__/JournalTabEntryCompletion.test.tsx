@@ -1,6 +1,6 @@
 import React from 'react';
 import { AccessibilityInfo, Animated, AppState, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import JournalTab from '../../../../app/(tabs)/journal';
 import { HitTarget } from '../../../design-tokens/spacing';
@@ -187,7 +187,8 @@ describe('JournalTab, the entry completion card (GOO-911)', () => {
     expect(style.width).toBeGreaterThanOrEqual(HitTarget);
     expect(style.height).toBeGreaterThanOrEqual(HitTarget);
     await fireEvent.press(dismissButton());
-    expect(screen.queryByText(TITLE)).toBeNull();
+    // The card folds away first (goodparts-jss), then its dismiss runs.
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
     expect(mockPush).not.toHaveBeenCalled();
   });
 

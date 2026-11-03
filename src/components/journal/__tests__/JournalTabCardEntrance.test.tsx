@@ -44,10 +44,11 @@ jest.mock('../../../supabase/journal', () => ({ loadEntryFindings: jest.fn(), lo
 // What the screen reads at launch and from its stack: Reduce Motion as Reanimated captured it,
 // and whether the push that brought the screen in has ended (useScreenEntered.test.ts).
 const mockScreen = { reduceMotionAtLaunch: false, entered: true };
-jest.mock('react-native-reanimated', () => ({
-  ...jest.requireActual('react-native-reanimated'),
-  useReducedMotion: () => mockScreen.reduceMotionAtLaunch,
-}));
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual('react-native-reanimated');
+  // The default export spelled out: a spread drops it, and CardExit renders Animated.View.
+  return { ...actual, __esModule: true, default: actual.default, useReducedMotion: () => mockScreen.reduceMotionAtLaunch };
+});
 jest.mock('../../../hooks/useScreenEntered', () => ({ useScreenEntered: () => mockScreen.entered }));
 
 let timing: jest.SpyInstance;

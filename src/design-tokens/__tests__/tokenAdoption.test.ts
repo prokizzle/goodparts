@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 
+import { Motion } from '../motion';
 import { Tracking } from '../typography';
 
 // ---------------------------------------------------------------------------
@@ -88,4 +89,21 @@ it('DM Serif Display never renders below the title3 floor (20)', () => {
     }
   }
   expect(offenders).toEqual([]);
+});
+
+// goodparts-jss (MOT-10): the processing loops (ring, working pulse, stage halo, pending shimmer)
+// ran on four tempos. They share one beat now, and the retired loop tokens stay retired.
+it('processing loops keep one beat', () => {
+  expect(Object.keys(Motion)).toEqual(['fast', 'gentle', 'breathe']);
+  const loops = [
+    'src/components/journal/ProcessingRing.tsx',
+    'src/components/WorkingIndicator.tsx',
+    'src/components/StageGlyph.tsx',
+    'src/components/navigation/PendingTakePeek.tsx',
+  ];
+  for (const file of loops) {
+    // Token references only: a one-shot entrance (the peek's) takes its duration from a helper.
+    const durations = readFileSync(file, 'utf8').match(/duration:\s*Motion\.\w+/g) ?? [];
+    expect({ file, durations: [...new Set(durations)] }).toEqual({ file, durations: ['duration: Motion.breathe'] });
+  }
 });

@@ -1,5 +1,5 @@
 import { StyleSheet, Text } from 'react-native';
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { HitTarget } from '../../../design-tokens/spacing';
 import type { FSMention, FSPart } from '../../../store/journalStore';
 import { confirmDestructive } from '../../primitives/confirmDestructive';
@@ -162,7 +162,8 @@ it('retires the server prompt only after the destructive confirm', async () => {
   expect(onDismiss).not.toHaveBeenCalled();
 
   await act(async () => confirm.onConfirm());
-  expect(onDismiss).toHaveBeenCalledWith('s1');
+  // The card folds away first (goodparts-jss), then the prompt retires.
+  await waitFor(() => expect(onDismiss).toHaveBeenCalledWith('s1'));
 });
 
 it.each([

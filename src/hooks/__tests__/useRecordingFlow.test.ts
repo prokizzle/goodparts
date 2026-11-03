@@ -11,7 +11,9 @@ import {
 
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
+  notificationAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Medium: 'medium', Light: 'light' },
+  NotificationFeedbackType: { Warning: 'warning' },
 }));
 jest.mock('../../services/recording', () => ({
   adoptLiveRecording: jest.fn(),
@@ -88,6 +90,36 @@ it('holds no adopted start when it adopts a live take, or nothing', async () => 
   adopt.mockReturnValue(null);
   const idle = await renderHook(() => useRecordingFlow(options));
   expect(idle.result.current.adoptedStartPending).toBe(false);
+});
+
+// goodparts-jss (MOT-11): an Eyes-closed take shows no text, so the 30-minute warning is felt.
+it.each([
+  ['buzzes a warning', true, 1],
+  ['stays silent', false, 0],
+] as const)('%s at the 30-minute mark when the take is haptic-only = %s', async (_how, hapticOnly, buzzes) => {
+  adopt.mockReturnValue({ isRecording: true, duration: 1740 });
+  await renderHook(() => useRecordingFlow({ ...options, isHapticOnly: () => hapticOnly }));
+  const [, callbacks] = adopt.mock.calls.at(-1) as [Emit, Required<StartRecordingCallbacks>];
+  await act(async () => { callbacks.onApproachingLimit(60); });
+  expect(Haptics.notificationAsync).toHaveBeenCalledTimes(buzzes);
+  if (buzzes) expect(Haptics.notificationAsync).toHaveBeenCalledWith('warning');
+});
+
+it('gives no warning buzz when the provider does not say how the take is shown', async () => {
+  adopt.mockReturnValue({ isRecording: true, duration: 1740 });
+  await renderHook(() => useRecordingFlow(options));
+  const [, callbacks] = adopt.mock.calls.at(-1) as [Emit, Required<StartRecordingCallbacks>];
+  await act(async () => { callbacks.onApproachingLimit(60); });
+  expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+});
+
+it('swallows a warning buzz the device refuses', async () => {
+  (Haptics.notificationAsync as jest.Mock).mockRejectedValueOnce(new Error('no taptic engine'));
+  adopt.mockReturnValue({ isRecording: true, duration: 1740 });
+  const { result } = await renderHook(() => useRecordingFlow({ ...options, isHapticOnly: () => true }));
+  const [, callbacks] = adopt.mock.calls.at(-1) as [Emit, Required<StartRecordingCallbacks>];
+  await act(async () => { callbacks.onApproachingLimit(60); });
+  expect(result.current.hint).toBeTruthy();
 });
 
 it('does not buzz a second "recording started" when adopting a live take', async () => {

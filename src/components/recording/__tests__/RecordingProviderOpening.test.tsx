@@ -40,6 +40,9 @@ jest.mock('../../../services/transcription/registry', () => ({
 jest.mock('../../../services/transcriptionPreference', () => ({ bindUnboundCloudConsent: jest.fn() }));
 jest.mock('../../PaywallView', () => ({ PaywallView: () => null }));
 jest.mock('../RecordModal', () => ({ RecordModal: () => null }));
+// The sheet goes at once, as under Reduce Motion: these tests are about starting, and the slide
+// out after a take (goodparts-jss) has its own test in RecordingProviderSheetClose.
+jest.mock('../../../hooks/useReduceMotionLive', () => ({ useReduceMotionLive: () => true }));
 jest.mock('../RecordingSheet', () => ({
   RecordingSheet: ({ opening, onStop, minimal }: { opening: boolean; onStop: () => void; minimal?: boolean }) => {
     mockRecordingSheet({ opening, minimal });

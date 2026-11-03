@@ -103,6 +103,12 @@ interface UseRecordingFlowOptions {
    * when a newer take has started since (GOO-731).
    */
   onTakeSettled: (takeKey: string | null, saved: boolean) => void;
+  /**
+   * Whether the live take is haptic-only (Eyes-closed): its sheet shows no hint text, so the
+   * 30-minute warning is a Warning haptic instead (goodparts-jss, MOT-11). A getter, read when the
+   * warning fires, which is long after the render that wired it. Omitted, no warning haptic.
+   */
+  isHapticOnly?: () => boolean;
 }
 
 interface RecordingFlow {
@@ -165,6 +171,7 @@ export function useRecordingFlow({
   reloadEntries,
   currentUid,
   onTakeSettled,
+  isHapticOnly,
 }: UseRecordingFlowOptions): RecordingFlow {
   const audioLevel = useRef<RecordingLevel | null>(null);
   const hapticRecording = useRef(false);
@@ -218,6 +225,7 @@ export function useRecordingFlow({
     reloadEntries,
     currentUid,
     onTakeSettled,
+    isHapticOnly,
   });
   wiring.current = {
     saveEntry,
@@ -230,6 +238,7 @@ export function useRecordingFlow({
     reloadEntries,
     currentUid,
     onTakeSettled,
+    isHapticOnly,
   };
 
   useEffect(() => {
@@ -302,6 +311,9 @@ export function useRecordingFlow({
     },
     onApproachingLimit: (secondsRemaining) => {
       setHint(formatApproachingLimitMessage(secondsRemaining));
+      if (wiring.current.isHapticOnly?.()) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
+      }
     },
     onSaveSettled: (takeKey, saved) => {
       if (mounted.current) {

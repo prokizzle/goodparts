@@ -4,6 +4,7 @@ import { HitTarget, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface } from '../primitives';
+import { ProgressFill } from '../activity/ProgressFill';
 import type { PeekSummary } from './activityDrawerState';
 
 interface ActivityPeekStripProps {
@@ -34,12 +35,7 @@ export function ActivityPeekStrip({ summary, onPress, expanded }: ActivityPeekSt
         {summary.label}
       </Text>
       <View style={styles.track}>
-        <View
-          style={[
-            styles.fill,
-            { width: `${Math.round(summary.progress * 100)}%` as `${number}%`, backgroundColor: colors.accent },
-          ]}
-        />
+        <ProgressFill progress={summary.progress} color={colors.accent} style={styles.fill} />
       </View>
       <View style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }}>
         <GoodPartsIcon name="chevronRight" size={14} color={colors.textMuted} />

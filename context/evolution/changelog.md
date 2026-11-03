@@ -1,3 +1,24 @@
+## 2026-11-03 — Motion: sheet hand-off, card exits, toast swipe, one loop rhythm (goodparts-jss)
+
+- On Stop, the recording sheet slides down on a timing curve (`Motion.gentle`, ease-out) instead
+  of vanishing in one frame. The take just stopped fades in at the top in the pending-take peek.
+  `recordingSheetPresence.ts` keeps the sheet mounted (open, closing, hidden) until Gorhom's
+  `onClose` reports, with a fallback timer. A take started during the slide gets a new sheet.
+  While it slides, the sheet keeps the look it had when the take ended. The peek animates only
+  its own opacity and offset; its measured height stays instant (GOO-368).
+- Dismissed home cards fold away: the trial notice, the completion card, the Ago card and prompt
+  cards ("Stop asking this"). `CardExit` fades the card and collapses its height, then runs the
+  card's dismiss, so the cards below close the gap instead of jumping.
+- The foreground hand-off toast slides up out when its time is up. An upward swipe sends it off
+  early (`PanResponder`, no new dependency). VoiceOver's escape gesture does the same.
+- The activity progress bars (JobStatusCard, the peek strip) ease between values (`ProgressFill`,
+  scaleX on the UI thread) instead of jumping.
+- The processing loops share one beat: `Motion.breathe` (1500ms) for the ring's revolution, the
+  working pulse, the stage halo and the pending shimmer. `spin`, `pulse` and `drift` are retired.
+- An Eyes-closed take buzzes a Warning haptic at the 30-minute warning, which it cannot show as text.
+- Timing curves only (DESIGN.md: no springs). Under Reduce Motion, and while the setting is still
+  unknown, every new move is instant (`timingUnlessReduced`).
+- `src/` and `app/` only, so OTA-safe. Fingerprint unchanged.
 ## 2026-11-03 — Navigation fixes: back labels, tab reselect, splash gate (goodparts-avw)
 
 - Back labels come from navigation state, not a literal. `useBackLabel()` in

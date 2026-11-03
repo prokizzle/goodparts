@@ -431,9 +431,9 @@ a hairline outline.
 
 ### Motion
 
-Durations are named, not tuned per call: fast 160, gentle 220, spin 900, pulse 1000, drift 1400,
-breathe 1500ms (`motion.ts`). No springs. Press feedback is opacity 0.7 (`ActiveOpacity`) or a
-surface fill on cards. `useReduceMotionLive` follows the system setting live, and every loop
+Durations are named, not tuned per call: fast 160, gentle 220, breathe 1500ms
+(`motion.ts`). Every processing loop keeps the one `breathe` beat. No springs. Press feedback
+is opacity 0.7 (`ActiveOpacity`) or a surface fill on cards. `useReduceMotionLive` follows the system setting live, and every loop
 (the processing ring, waveform, splash, constellation, stage glyphs) runs only when it reads
 false; the activity drawer's duration drops to 0.
 

@@ -5,7 +5,6 @@ import {
   useEffect,
   useMemo,
   useReducer,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -23,7 +22,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useJournalStore } from '../../store/journalStore';
 import { useRecording } from '../recording/RecordingProvider';
 import { useTheme } from '../../theme/ThemeContext';
-import { Motion } from '../../design-tokens/motion';
 import { HitTarget, Radius, Shadow, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { ZIndex } from '../../design-tokens/zIndex';
@@ -37,6 +35,7 @@ import {
   INITIAL_FOREGROUND_HANDOFF_STATE,
   presentableHandoffIds,
 } from './foregroundHandoffState';
+import { useHandoffMotion } from './useHandoffMotion';
 
 const COALESCE_MS = 700;
 const VISIBLE_MS = 6000;
@@ -106,10 +105,9 @@ export function ForegroundHandoffPresenter() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, type } = useTheme();
-  const progress = useRef(new Animated.Value(0)).current;
   // Live: a one-shot isReduceMotionEnabled read missed a setting changed while running.
   // `null` (not yet known) is treated as reduced so nothing slides in before the OS answers.
-  const reduceMotion = useReduceMotionLive() !== false;
+  const reduceMotion = useReduceMotionLive();
   const entryIds = handoff?.entryIds;
   const dismiss = handoff?.dismiss;
   const setBlocked = handoff?.setBlocked;
@@ -142,26 +140,17 @@ export function ForegroundHandoffPresenter() {
   }, [content]);
 
   // Separate from the announcement so a live Reduce Motion change re-evaluates the
-  // entrance without announcing the same handoff twice.
-  useEffect(() => {
-    if (!content) return;
-    progress.setValue(reduceMotion ? 1 : 0);
-    if (reduceMotion) return;
-    const animation = Animated.timing(progress, {
-      toValue: 1,
-      duration: Motion.gentle,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [content, progress, reduceMotion]);
+  // entrance without announcing the same handoff twice. The toast also leaves on a timing
+  // curve, and an upward swipe sends it off early (goodparts-jss, MOT-08).
+  const motion = useHandoffMotion({ content, reduceMotion, dismiss: dismiss ?? noop });
+  const { leave } = motion;
 
   useEffect(() => {
     if (!content || !dismiss) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let active = true;
     const schedule = (duration: number) => {
-      if (active) timer = setTimeout(dismiss, duration);
+      if (active) timer = setTimeout(leave, duration);
     };
     void AccessibilityInfo.getRecommendedTimeoutMillis(VISIBLE_MS).then(schedule, () => {
       schedule(VISIBLE_MS);
@@ -170,63 +159,57 @@ export function ForegroundHandoffPresenter() {
       active = false;
       if (timer) clearTimeout(timer);
     };
-  }, [content, dismiss]);
+  }, [content, dismiss, leave]);
 
   if (!content || !handoff) return null;
 
   return (
     <Animated.View
       pointerEvents="box-none"
-      style={[
-        styles.position,
-        {
-          top: insets.top + Spacing.sm,
-          opacity: progress,
-          transform: [
-            {
-              translateY: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [-Spacing.xxl, 0],
-              }),
-            },
-          ],
-        },
-      ]}
+      style={[styles.position, { top: insets.top + Spacing.sm }, motion.style]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={content.accessibilityLabel}
-        accessibilityHint={content.accessibilityHint}
-        onPress={() => {
-          handoff.dismiss();
-          router.push(content.route);
-        }}
-        style={({ pressed }) => [
-          styles.surface,
-          Shadow.toast,
-          {
-            // GOO-449: notification chrome floats — in dark the FILL carries
-            // that (Shadow.toast renders sub-JND there, GOO-436).
-            backgroundColor: colors.surfaceFloating,
-            borderColor: colors.hairline,
-            opacity: pressed ? 0.88 : 1,
-          },
-        ]}
-      >
-        <View style={styles.copy}>
-          <Text style={[type.headline, { color: colors.textPrimary }]}>
-            {content.title}
+      {/* The drag lives on this wrapper, not the box-none layer above: that layer never
+          becomes a touch target itself, so it could not hold the responder. */}
+      <View testID="foreground-handoff-drag" {...motion.panHandlers}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={content.accessibilityLabel}
+          accessibilityHint={content.accessibilityHint}
+          // The swipe's equivalent for VoiceOver: the escape gesture sends the toast away too.
+          onAccessibilityEscape={leave}
+          onPress={() => {
+            handoff.dismiss();
+            router.push(content.route);
+          }}
+          style={({ pressed }) => [
+            styles.surface,
+            Shadow.toast,
+            {
+              // GOO-449: notification chrome floats — in dark the FILL carries
+              // that (Shadow.toast renders sub-JND there, GOO-436).
+              backgroundColor: colors.surfaceFloating,
+              borderColor: colors.hairline,
+              opacity: pressed ? 0.88 : 1,
+            },
+          ]}
+        >
+          <View style={styles.copy}>
+            <Text style={[type.headline, { color: colors.textPrimary }]}>
+              {content.title}
+            </Text>
+          </View>
+          {/* GOO-438: link-like action label — informational text; accentDeep was
+              2.82:1 on light surfaces, so it reads in accentText. */}
+          <Text style={[type.subheadline, styles.action, { color: colors.accentText }]}>
+            {content.action}
           </Text>
-        </View>
-        {/* GOO-438: link-like action label — informational text; accentDeep was
-            2.82:1 on light surfaces, so it reads in accentText. */}
-        <Text style={[type.subheadline, styles.action, { color: colors.accentText }]}>
-          {content.action}
-        </Text>
-      </Pressable>
+        </Pressable>
+      </View>
     </Animated.View>
   );
 }
+
+function noop() {}
 
 const styles = StyleSheet.create({
   position: {

@@ -34,8 +34,8 @@ export function WorkingIndicator({ job, tone }: Props) {
     if (job.state !== 'running' || reduceMotion !== false) return;
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseScale, { toValue: 1.4, duration: Motion.pulse, useNativeDriver: true }),
-        Animated.timing(pulseScale, { toValue: 1, duration: Motion.pulse, useNativeDriver: true }),
+        Animated.timing(pulseScale, { toValue: 1.4, duration: Motion.breathe, useNativeDriver: true }),
+        Animated.timing(pulseScale, { toValue: 1, duration: Motion.breathe, useNativeDriver: true }),
       ])
     );
     anim.start();

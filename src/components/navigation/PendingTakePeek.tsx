@@ -13,6 +13,7 @@ import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
 import { FontFamilies } from '../../design-tokens/typography';
 import { Motion } from '../../design-tokens/motion';
 import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
+import { timingUnlessReduced } from '../../design-tokens/motionTiming';
 import { peekActionSlots, type PendingPeekContent } from './peekSurfaceState';
 import { CollectionConsentNoteAuto } from '../consent/CollectionConsentNote';
 import { COLLECTION_NOTE_COPY } from '../consent/collectionNoteCopy';
@@ -60,6 +61,23 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: Pend
   // worse than showing no bar at all. Points are unambiguous on both threads.
   const [trackWidth, setTrackWidth] = useState(0);
 
+  // goodparts-jss (MOT-02): the take the user just stopped enters here as the recording sheet
+  // slides away below. A shared value on this panel's own opacity and offset only: GOO-368 rules
+  // out Reanimated layout animations inside the absolute top bar, and the peek wrapper's
+  // measured height must stay instant so the screens below pad by it on the first frame. Once,
+  // on mount: a take going from transcribing to failed is the same panel and does not re-enter.
+  const entered = useSharedValue(0);
+  useEffect(() => {
+    const entrance = timingUnlessReduced(reduceMotion, Motion.gentle);
+    entered.value = entrance
+      ? withTiming(1, { duration: entrance.duration, easing: Easing.out(Easing.cubic) })
+      : 1;
+  }, [reduceMotion, entered]);
+  const entranceStyle = useAnimatedStyle(() => ({
+    opacity: entered.value,
+    transform: [{ translateY: (entered.value - 1) * Spacing.sm }],
+  }));
+
   // The cleanup is not optional: `withRepeat(..., -1)` runs on the UI thread until
   // something cancels it, and this panel is NOT remounted when a take goes from
   // transcribing to failed (both are the same peek occupant, so React keeps the
@@ -70,7 +88,7 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: Pend
     if (!content.indeterminate || reduceMotion !== false || trackWidth === 0) return;
     shimmer.value = 0;
     shimmer.value = withRepeat(
-      withTiming(1, { duration: Motion.drift, easing: Easing.inOut(Easing.quad) }),
+      withTiming(1, { duration: Motion.breathe, easing: Easing.inOut(Easing.quad) }),
       -1,
       false,
     );
@@ -95,7 +113,7 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: Pend
     // Deliberately not an `accessible` container: grouping the panel would make it
     // one focus target and take Retry and Discard out of the accessibility tree,
     // stranding a screen-reader user with no way to recover a failed take.
-    <View style={styles.panel}>
+    <Animated.View testID="pending-take-peek" style={[styles.panel, entranceStyle]}>
       <View style={styles.statusRow}>
         {/* Decorative status dot — the label beside it carries the state in text, so
             the fill accent is fine here (WCAG 1.4.3 decoration; GOO-438). */}
@@ -167,7 +185,7 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: Pend
           )}
         </View>
       )}
-    </View>
+    </Animated.View>
   );
 }
 

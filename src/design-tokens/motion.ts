@@ -12,12 +12,9 @@ export const Motion = {
   fast: 160,
   /** Standard transitions: drawer, sheet, layout shifts. */
   gentle: 220,
-  /** One full revolution of the processing spinner. */
-  spin: 900,
-  /** Working-indicator pulse half-cycle. */
-  pulse: 1000,
-  /** Slow ambient drift (constellation orbits). */
-  drift: 1400,
-  /** Breathing pulse half-cycle — the app's resting heartbeat. */
+  /** The one beat every processing loop keeps (goodparts-jss, MOT-10): the ring's revolution,
+   *  the working pulse's and the stage halo's half-cycle, the pending shimmer's sweep. Four loops
+   *  on four tempos (900, 1000, 1400, 1500) read as four unrelated alarms; one beat reads as the
+   *  app breathing while it works. */
   breathe: 1500,
 } as const;

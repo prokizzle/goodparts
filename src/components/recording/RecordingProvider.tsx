@@ -15,6 +15,8 @@ import { recordModelStatus } from './recordModelStatus';
 import { RecordModal } from './RecordModal';
 import { RecordingSheet } from './RecordingSheet';
 import { shouldShowRecordingSheet } from './recordingSheetState';
+import { useRecordingSheetPresence } from './recordingSheetPresence';
+import { useReduceMotionLive } from '../../hooks/useReduceMotionLive';
 import { formatRecordingDuration, RECORDING_PAUSED_MESSAGE } from '../../services/recordingFlowMessages';
 import { isFeatureOn, subscribeKillSwitches } from '../../services/killSwitches';
 import { trialMoment as trialMomentOf, trialReveal, type TrialMoment } from '../../services/trialReveal';
@@ -264,6 +266,11 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
   );
   const [reflectSubject, setReflectSubject] = useState<ReflectSubject | null>(null);
   const [hapticOnly, setHapticOnly] = useState(false);
+  // Read by the take's 30-minute warning, which fires long after the render that wired it
+  // (goodparts-jss, MOT-11): an Eyes-closed take feels the warning it cannot read.
+  const hapticOnlyRef = useRef(false);
+  hapticOnlyRef.current = hapticOnly;
+  const isHapticOnly = useCallback(() => hapticOnlyRef.current, []);
   const startPendingRef = useRef(false);
   // Render-visible mirror of startPendingRef. The ref exists because the single-start
   // guard has to be readable SYNCHRONOUSLY inside beginRecord — a state read there would
@@ -437,6 +444,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // which can happen long after the render that wired it.
       currentUid: () => useJournalStore.getState().uid,
       onTakeSettled,
+      isHapticOnly,
     });
   // A start is in flight from its dispatch here (startPending) until it records, and a take while
   // it records. A start a previous mount dispatched, adopted while still opening the mic after App
@@ -685,6 +693,22 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 
   const timer = useMemo(() => ({ duration, partialTranscript }), [duration, partialTranscript]);
 
+  // goodparts-jss (MOT-02): on Stop the sheet slides down on a timing curve while the new take
+  // enters at the top, instead of vanishing in one frame. While it slides it keeps the look it
+  // had when the take ended: Stop resets hapticOnly, and the sheet must not re-lay itself out
+  // on its way out. Under Reduce Motion it goes at once.
+  const sheetShown = shouldShowRecordingSheet({ recording, opening: startPending, reflectModalOpen: !!reflectSubject });
+  const sheet = useRecordingSheetPresence(sheetShown, useReduceMotionLive());
+  const liveSheetLook = {
+    opening: startPending && !recording,
+    minimal: hapticOnly,
+    durationLabel: formatRecordingDuration(duration),
+    promptText: activePromptText,
+  };
+  const lastSheetLook = useRef(liveSheetLook);
+  if (sheetShown) lastSheetLook.current = liveSheetLook;
+  const sheetLook = sheetShown ? liveSheetLook : lastSheetLook.current;
+
   return (
     <RecordingContext.Provider value={value}>
       <RecordingTimerContext.Provider value={timer}>{children}</RecordingTimerContext.Provider>
@@ -730,13 +754,14 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
           survives navigation, so before this it could run with no indicator and no
           stop control once you left the journal. Gated on the reflect modal — whatever
           it is reflecting on — which renders its own recording UI for that flow. */}
-      {shouldShowRecordingSheet({ recording, opening: startPending, reflectModalOpen: !!reflectSubject }) ? (
+      {sheet.presence !== 'hidden' ? (
         <RecordingSheet
-          opening={startPending && !recording}
-          minimal={hapticOnly}
+          // A take started while the last sheet slides away gets a sheet of its own.
+          key={sheet.generation}
+          {...sheetLook}
           audioLevel={audioLevel}
-          durationLabel={formatRecordingDuration(duration)}
-          promptText={activePromptText}
+          closing={sheet.presence === 'closing'}
+          onClosed={sheet.onClosed}
           onStop={() => void stop()}
         />
       ) : null}

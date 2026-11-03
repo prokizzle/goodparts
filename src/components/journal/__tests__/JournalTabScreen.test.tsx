@@ -76,7 +76,8 @@ describe('JournalTab', () => {
     const { onConfirm } = (confirmDestructive as jest.Mock).mock.calls[0][0];
     await act(async () => onConfirm());
 
-    expect(retireServerPrompt).toHaveBeenCalledWith('a');
+    // The card folds away first (goodparts-jss), then the prompt retires.
+    await waitFor(() => expect(retireServerPrompt).toHaveBeenCalledWith('a'));
     await waitFor(() => expect(screen.getByText('Couldn’t save that. The prompt may come back.')).toBeTruthy());
 
     await fireEvent.press(screen.getByLabelText('Retry'));
