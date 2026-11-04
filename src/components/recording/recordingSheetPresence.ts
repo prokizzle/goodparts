@@ -38,8 +38,10 @@ export function recordingSheetPresenceReducer(
     return state.presence === 'open' ? state : { presence: 'open', generation: state.generation + 1 };
   }
   // Under Reduce Motion, and while the setting is unknown, the sheet goes at once.
-  if (state.presence === 'open' && event.reduceMotion === false) return { ...state, presence: 'closing' };
-  if (state.presence === 'closing') return state;
+  // A sheet already sliding goes at once if Reduce Motion turns on mid-slide (goodparts-gdq).
+  if (event.reduceMotion === false && state.presence !== 'hidden') {
+    return state.presence === 'closing' ? state : { ...state, presence: 'closing' };
+  }
   return state.presence === 'hidden' ? state : { ...state, presence: 'hidden' };
 }
 

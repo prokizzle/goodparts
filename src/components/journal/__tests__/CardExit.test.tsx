@@ -42,3 +42,16 @@ it('dismisses at once under Reduce Motion', async () => {
   expect(onDismiss).toHaveBeenCalledTimes(1);
   expect(screen.getByText('A card')).toBeTruthy();
 });
+
+// goodparts-gdq: a card its dismiss did not remove (a retire that failed) kept the fold's zero
+// height and opacity, so it stayed on screen invisible.
+it('shows a card again, at full size, when its dismiss leaves it in place', async () => {
+  reduceMotion.mockReturnValue(false);
+  const onDismiss = jest.fn();
+  await render(card(onDismiss));
+  await fireEvent(screen.getByTestId('card-exit'), 'layout', { nativeEvent: { layout: { height: 120 } } });
+  await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+  await act(async () => { jest.advanceTimersByTime(Motion.gentle * 2); });
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('card-exit')).toHaveStyle({ opacity: 1, height: 'auto' });
+});

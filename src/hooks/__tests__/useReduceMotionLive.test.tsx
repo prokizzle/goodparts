@@ -55,6 +55,69 @@ describe('useReduceMotionLive (GOO-443)', () => {
     expect(out.value).toBe(true);
   });
 
+  // goodparts-gdq: a component mounted later (the pending-take peek, after Stop) read null on its
+  // first frame, so it skipped its entrance even though the setting was long known.
+  it('starts a later mount from the last known reading, not from null', async () => {
+    mockedInfo.isReduceMotionEnabled.mockResolvedValue(false);
+    const first = { value: null as boolean | null };
+    // The first mount stays, as the app shell's consumers do while the peek mounts.
+    await render(<Probe out={first} />);
+    await act(async () => {});
+
+    mockedInfo.isReduceMotionEnabled.mockReturnValue(new Promise(() => {}));
+    const later = { value: null as boolean | null };
+    await render(<><Probe out={first} /><Probe out={later} /></>);
+    expect(later.value).toBe(false);
+  });
+
+  // Copilot on #1379: the app lock unmounts every consumer, so no change event can reach the
+  // cache. If the setting changes while locked, a reading kept from before would be stale.
+  it('starts from null again once every mount has left', async () => {
+    mockedInfo.isReduceMotionEnabled.mockResolvedValue(false);
+    const first = { value: null as boolean | null };
+    const view = await render(<Probe out={first} />);
+    await act(async () => {});
+    expect(first.value).toBe(false);
+    await view.unmount();
+    await act(async () => {});
+
+    mockedInfo.isReduceMotionEnabled.mockReturnValue(new Promise(() => {}));
+    const later = { value: null as boolean | null };
+    await render(<Probe out={later} />);
+    expect(later.value).toBeNull();
+  });
+
+  // Copilot on #1379: a remount in the same commit (a swapped root, StrictMode's re-run) is not
+  // every mount leaving, and must keep the reading.
+  it('keeps the reading across an unmount and remount in one commit', async () => {
+    mockedInfo.isReduceMotionEnabled.mockResolvedValue(false);
+    const first = { value: null as boolean | null };
+    const view = await render(<Probe key="a" out={first} />);
+    await act(async () => {});
+
+    mockedInfo.isReduceMotionEnabled.mockReturnValue(new Promise(() => {}));
+    const swapped = { value: null as boolean | null };
+    // A new key: React unmounts the old Probe and mounts a new one in the same commit.
+    await view.rerender(<Probe key="b" out={swapped} />);
+    await act(async () => {});
+    const later = { value: null as boolean | null };
+    await render(<Probe out={later} />);
+    expect(later.value).toBe(false);
+  });
+
+  it('carries a live change to later mounts too', async () => {
+    mockedInfo.isReduceMotionEnabled.mockResolvedValue(false);
+    const first = { value: null as boolean | null };
+    await render(<Probe out={first} />);
+    await act(async () => {});
+    await act(async () => { for (const l of listeners) l(true); });
+
+    mockedInfo.isReduceMotionEnabled.mockReturnValue(new Promise(() => {}));
+    const later = { value: null as boolean | null };
+    await render(<Probe out={later} />);
+    expect(later.value).toBe(true);
+  });
+
   it('responds live to reduceMotionChanged', async () => {
     mockedInfo.isReduceMotionEnabled.mockResolvedValue(false);
     const out = { value: null as boolean | null };

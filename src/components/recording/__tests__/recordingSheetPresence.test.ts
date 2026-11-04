@@ -34,6 +34,11 @@ describe('recordingSheetPresenceReducer', () => {
     expect(reduce(open, show(false, setting))).toEqual(hidden);
   });
 
+  // goodparts-gdq: Reduce Motion turned on mid-slide kept the sheet up until the fallback.
+  it.each([true, null])('takes a sliding sheet down at once when Reduce Motion reads %s', (setting) => {
+    expect(reduce(closing, show(false, setting))).toEqual(hidden);
+  });
+
   it('stays hidden with no take', () => {
     expect(reduce(hidden, show(false))).toBe(hidden);
   });

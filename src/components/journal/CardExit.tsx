@@ -21,12 +21,21 @@ export function CardExit<Args extends unknown[]>({ onDismiss, children }: CardEx
   const remaining = useSharedValue(1);
 
   useEffect(() => {
-    if (!leaving) return;
+    if (!leaving) {
+      // A card its dismiss left in place (a retire that failed) unfolds: the next exit starts
+      // from full, not already folded (goodparts-gdq).
+      remaining.value = 1;
+      return;
+    }
     remaining.value = withTiming(0, { duration: leaving.duration, easing: Easing.in(Easing.cubic) });
   }, [leaving, remaining]);
 
+  // Explicit values while the card stays: dropping a key from an animated style does not undo
+  // what Reanimated last wrote, so `{}` left a card that stayed at no height and no opacity.
   const folding = useAnimatedStyle(() =>
-    leaving ? { height: height.value * remaining.value, opacity: remaining.value, overflow: 'hidden' } : {},
+    leaving
+      ? { height: height.value * remaining.value, opacity: remaining.value, overflow: 'hidden' }
+      : { height: 'auto', opacity: 1, overflow: 'visible' },
   );
 
   return (

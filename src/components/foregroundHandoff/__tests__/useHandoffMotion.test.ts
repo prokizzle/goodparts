@@ -141,6 +141,40 @@ describe('leaving', () => {
   });
 });
 
+// goodparts-gdq: regressions Copilot found on #1378.
+describe('leaving, when the queue or the setting changes under it', () => {
+  it('drops a running exit when the toast goes away for a coalesce, so it cannot dismiss the next one', async () => {
+    const { hook, dismiss } = await setup(false);
+    await act(async () => { runs[0].finish(); });
+    await act(async () => { hook.result.current.leave(); });
+    const exit = runs[1];
+    // A second entry completed: the provider holds the toast back while it coalesces.
+    await hook.rerender({ content: null, reduceMotion: false });
+    await act(async () => { exit.finish(); });
+    expect(dismiss).not.toHaveBeenCalled();
+    // The merged toast then enters.
+    await hook.rerender({ content: { id: 'take-1+2' }, reduceMotion: false });
+    expect(runs.at(-1)?.config).toEqual(expect.objectContaining({ toValue: 1 }));
+  });
+
+  it('finishes an exit at once when Reduce Motion turns on during it, rather than keeping the toast', async () => {
+    const content = { id: 'take-1' };
+    const { hook, dismiss } = await setup(false, content);
+    await act(async () => { runs[0].finish(); });
+    await act(async () => { hook.result.current.leave(); });
+    await hook.rerender({ content, reduceMotion: true });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a toast that was still entering in full when Reduce Motion turns on', async () => {
+    const content = { id: 'take-1' };
+    const { hook, dismiss } = await setup(false, content);
+    await hook.rerender({ content, reduceMotion: true });
+    expect(read(hook.result.current.style.opacity)).toBe(1);
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+});
+
 describe('swiping', () => {
   it('claims a vertical drag and follows the finger up, never down', async () => {
     const { hook } = await setup(true);

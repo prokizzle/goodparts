@@ -42,13 +42,17 @@ export function useHandoffMotion({ content, reduceMotion, dismiss }: HandoffMoti
   const latest = useRef({ reduceMotion, dismiss });
   latest.current = { reduceMotion, dismiss };
 
-  // A new toast enters; one that was leaving stops, so its finish cannot dismiss the newcomer.
+  // A new toast enters. A toast that goes away, even for a moment while the provider coalesces a
+  // second completion, drops any exit under way: that exit's finish would otherwise dismiss the
+  // queue the merged toast is about to show (goodparts-gdq). The entrance reads the setting from
+  // the ref, so a live change does not replay it; the effect below handles that change.
   useEffect(() => {
-    if (!content) return;
-    exit.current?.stop();
+    const leaving = exit.current;
     exit.current = null;
+    leaving?.stop();
+    if (!content) return;
     drag.setValue(0);
-    const move = handoffMove(reduceMotion);
+    const move = handoffMove(latest.current.reduceMotion);
     progress.setValue(move ? 0 : 1);
     if (!move) return;
     const entrance = Animated.timing(progress, {
@@ -59,7 +63,23 @@ export function useHandoffMotion({ content, reduceMotion, dismiss }: HandoffMoti
     });
     entrance.start();
     return () => entrance.stop();
-  }, [content, progress, drag, reduceMotion]);
+  }, [content, progress, drag]);
+
+  // Reduce Motion turned on (or unknown) while something moves: finish it at once. An exit
+  // dismisses now; its timeout has already fired and will not come again, so stopping it would
+  // leave the toast up for good (goodparts-gdq). A toast still entering or dragged shows in full.
+  useEffect(() => {
+    if (handoffMove(reduceMotion)) return;
+    const leaving = exit.current;
+    if (leaving) {
+      exit.current = null;
+      leaving.stop();
+      latest.current.dismiss();
+      return;
+    }
+    progress.setValue(1);
+    drag.setValue(0);
+  }, [reduceMotion, progress, drag]);
 
   const leave = useCallback(() => {
     const { reduceMotion: setting, dismiss: drop } = latest.current;

@@ -1,3 +1,17 @@
+## 2026-11-03 — Motion regressions from #1378 fixed forward (goodparts-gdq)
+
+- The take just stopped now enters on a device. `useReduceMotionLive` started at null on every
+  mount, so the peek, which mounts after Stop, appeared at once. Then it "animated" from shown to
+  shown. The hook now seeds a new mount from the last reading any mount saw. Before the first
+  answer it is still null, so an unknown setting still means no motion.
+- The hand-off toast no longer dismisses the next one. A second completion hides the toast while
+  the provider coalesces; an exit still running then emptied the merged queue. Hiding the toast
+  now drops its exit.
+- Reduce Motion turned on mid-move finishes the move at once. The toast's exit dismisses rather
+  than leaving the toast up for good, and a sliding recording sheet goes at once.
+- A home card whose dismiss leaves it in place unfolds again. The fold now writes full height and
+  opacity back, instead of leaving the card on screen with no height.
+- Each fix has a regression test that fails on main. `src/` only, so OTA-safe.
 ## 2026-11-03 — Motion: sheet hand-off, card exits, toast swipe, one loop rhythm (goodparts-jss)
 
 - On Stop, the recording sheet slides down on a timing curve (`Motion.gentle`, ease-out) instead
