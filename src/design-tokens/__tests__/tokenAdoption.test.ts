@@ -107,3 +107,27 @@ it('processing loops keep one beat', () => {
     expect({ file, durations: [...new Set(durations)] }).toEqual({ file, durations: ['duration: Motion.breathe'] });
   }
 });
+
+// ---------------------------------------------------------------------------
+// goodparts-v7i ratchet: a raw `fontSize: <number>` skips makeTypography, so it
+// ignores the in-app Text Size setting and usually renders without DM Sans
+// (DS-01, DS-02). The audit counted 145; v7i moved the most-read screens onto
+// type tokens. The count may only fall. When you remove literals, lower the
+// baseline to the new count in the same change so the ratchet keeps the gain.
+// Icon glyph sizes and one-off display numerals (the record timer) are the
+// remaining legitimate uses; new text should spread a type token instead.
+// ---------------------------------------------------------------------------
+const FONT_SIZE_LITERAL_BASELINE = 100;
+
+it('raw fontSize literals never grow past the ratchet baseline', () => {
+  const offenders = scan(/fontSize:\s*(\d+(?:\.\d+)?)/g, () => false);
+  if (offenders.length > FONT_SIZE_LITERAL_BASELINE) {
+    throw new Error(
+      `${offenders.length} raw fontSize literals (baseline ${FONT_SIZE_LITERAL_BASELINE}). ` +
+        'Spread a type token (type.body, type.caption, ...) instead:\n' +
+        offenders.join('\n'),
+    );
+  }
+  // Lowering is part of the job: a stale-high baseline lets the count creep back.
+  expect(offenders.length).toBe(FONT_SIZE_LITERAL_BASELINE);
+});

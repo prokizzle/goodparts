@@ -6,7 +6,6 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import Purchases from 'react-native-purchases';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { Typography } from '../../src/design-tokens/typography';
 import { confirmDestructive } from '../../src/components/primitives/confirmDestructive';
 import { SettingsRow, type SettingsRowProps } from '../../src/components/settings/SettingsRow';
 import { GoodPartsIcon } from '../../src/components/GoodPartsIcon';
@@ -439,7 +438,7 @@ export default function SettingsTab() {
           ]}
         >
           <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
-            <Text style={[styles.avatarText, { color: colors.textOnPrimary }]}>{initial}</Text>
+            <Text style={[type.title2, { color: colors.textOnPrimary }]}>{initial}</Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={[type.title2, { color: colors.textPrimary }]}>{profileName}</Text>
@@ -487,12 +486,12 @@ export default function SettingsTab() {
                 })}
             </View>
             {section.footer ? (
-              <Text style={[styles.sectionFooter, { color: colors.textMuted }]}>{section.footer}</Text>
+              <Text style={[type.caption, styles.sectionFooter, { color: colors.textMuted }]}>{section.footer}</Text>
             ) : null}
           </View>
         ))}
 
-        <Text style={[styles.footer, { color: colors.textMuted }]}>
+        <Text style={[type.caption, styles.footer, { color: colors.textMuted }]}>
           GoodParts · Version {version} · From Feeling Mindful Labs
         </Text>
       </ScrollView>
@@ -529,12 +528,11 @@ const styles = StyleSheet.create({
     ...Shadow.cardWarm,
   },
   avatar: { width: 48, height: 48, borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontFamily: Typography.title2.fontFamily, fontSize: 22 },
   profileCounts: { marginTop: Spacing.xs, fontStyle: 'italic', fontVariant: ['tabular-nums'] },
   planPill: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs, borderRadius: Radius.pill },
   section: { marginBottom: Spacing.xl, paddingHorizontal: Spacing.lg },
   sectionTitle: { paddingLeft: Spacing.xs, marginBottom: Spacing.sm },
   sectionCard: { borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 0.5 },
-  sectionFooter: { fontFamily: Typography.caption.fontFamily, fontSize: 12, lineHeight: 17, paddingHorizontal: Spacing.sm, paddingTop: Spacing.sm },
-  footer: { fontFamily: Typography.caption.fontFamily, fontSize: 11, textAlign: 'center', paddingVertical: Spacing.lg },
+  sectionFooter: { paddingHorizontal: Spacing.sm, paddingTop: Spacing.sm },
+  footer: { textAlign: 'center', paddingVertical: Spacing.lg },
 });

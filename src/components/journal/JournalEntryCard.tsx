@@ -2,7 +2,6 @@ import { StyleSheet, Text, View } from 'react-native';
 import { JournalEntry } from '../../data/model';
 import { useTheme } from '../../theme/ThemeContext';
 import { Radius, Spacing } from '../../design-tokens/spacing';
-import { FontFamilies } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import { PressableSurface, SurfaceCard } from '../primitives';
 import { entryDateLine, entryDisplayDate, entrySnippet, entryStatusHint, IMPORTED_UNDATED_LABEL } from './journalEntrySelectors';
@@ -18,8 +17,8 @@ interface JournalEntryCardProps {
 }
 
 export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   // An import is dated by when it was written, and marked apart from lived entries (GOO-784).
   const imported = isImportedEntry(entry);
   const fmt = entryDisplayDate(entry);
@@ -91,7 +90,7 @@ export function JournalEntryCard({ entry, onPress }: JournalEntryCardProps) {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
     entryCard: {
       marginHorizontal: Spacing.xl,
@@ -106,9 +105,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: Spacing.md,
     },
     entryMeta: {
+      ...type.chipLabel,
       flex: 1,
-      fontFamily: FontFamilies.sansBold,
-      fontSize: 11.5,
       fontWeight: '700',
       color: colors.textMuted,
       fontVariant: ['tabular-nums'],
@@ -117,29 +115,23 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       // GOO-502: italic dropped with the family fix — no DM Sans italic face is
       // loaded, so iOS synthesized an oblique while Android (with the explicit
       // family) would render upright anyway. Bold-only reads the same on both.
-      fontFamily: FontFamilies.sansBold,
-      fontSize: 11.5,
-      fontWeight: '600',
+      ...type.chipLabel,
     },
     letterTag: { marginTop: Spacing.sm },
     entryTitle: {
+      ...type.headline,
       marginTop: Spacing.sm,
-      fontFamily: FontFamilies.sansBold,
-      fontSize: 16,
       fontWeight: '700',
-      lineHeight: 21,
       color: colors.textPrimary,
     },
     entrySnippet: {
+      ...type.subheadline,
       marginTop: Spacing.sm,
-      fontSize: 15,
-      lineHeight: 22,
       color: colors.textPrimary,
     },
     entrySnippetSecondary: {
+      ...type.footnote,
       marginTop: Spacing.xs,
-      fontSize: 13.5,
-      lineHeight: 19,
       color: colors.textSecondary,
     },
   });

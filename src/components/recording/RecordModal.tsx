@@ -160,7 +160,7 @@ export function RecordModal({
               >
                 {presentation.eyebrow}
               </Text>
-              <Text style={[type.title2, { fontSize: 20 }]}>{presentation.heading}</Text>
+              <Text style={type.title3}>{presentation.heading}</Text>
               {/* Dropped rather than rendered empty: a part or mention detected in a single
                   entry often has no summary yet, and a blank line reads as a loading state. */}
               {presentation.body && (
@@ -179,7 +179,7 @@ export function RecordModal({
             />
           ) : (
             <View style={styles.idle}>
-              <Text style={[styles.prompt, { color: colors.textSecondary }]}>Speak freely about this.</Text>
+              <Text style={[type.callout, styles.prompt, { color: colors.textSecondary }]}>Speak freely about this.</Text>
               <TouchableOpacity
                 onPress={onRecord}
                 style={[styles.orb, { backgroundColor: colors.primary }]}
@@ -202,7 +202,7 @@ export function RecordModal({
             // for the app to be back; the row speaking too would double it (goodparts-rmr).
             <InlineError message={error} style={styles.footer} announce={false} />
           ) : hint ? (
-            <Text style={[styles.footer, styles.hint, { color: colors.textMuted }]}>{hint}</Text>
+            <Text style={[type.footnote, styles.footer, styles.hint, { color: colors.textMuted }]}>{hint}</Text>
           ) : null}
         </ScrollView>
       </View>
@@ -234,7 +234,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     subjectEyebrow: { marginBottom: Spacing.xs },
     subjectBody: { marginTop: Spacing.sm },
     idle: { alignItems: 'center', paddingVertical: Spacing.xxl, gap: Spacing.lg },
-    prompt: { fontSize: 14, textAlign: 'center' },
+    prompt: { textAlign: 'center' },
     // Shadow.hero replaces the tinted primaryDeep glow: a neutral lift that reads in both themes.
     orb: {
       width: ORB_SIZE,
@@ -245,5 +245,5 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       ...Shadow.hero,
     },
     footer: { marginTop: Spacing.xl },
-    hint: { fontSize: 13, textAlign: 'center' },
+    hint: { textAlign: 'center' },
   });

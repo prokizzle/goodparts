@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { useTheme } from '../../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing, hitSlopToReach } from '../../../design-tokens/spacing';
-import { FontFamilies, type ThemedTypography } from '../../../design-tokens/typography';
+import { FontFamilies, Typography, type ThemedTypography } from '../../../design-tokens/typography';
 
 /** The Record pill's drawn height. Compact on purpose: a list of cards each carrying a
  *  64pt orb would read as a stack of competing calls to action. */
@@ -10,7 +10,8 @@ export const RECORD_BUTTON_HEIGHT = 36;
 /** Extends the pill's touch area to the platform minimum without drawing it any larger. */
 export const RECORD_HIT_SLOP = hitSlopToReach(HitTarget, RECORD_BUTTON_HEIGHT);
 
-const HEADLINE_LINE_HEIGHT = 25;
+/** The headline's first line at the default text size, which the menu centres on. */
+const HEADLINE_LINE_HEIGHT = Typography.title3.lineHeight;
 
 /** Record's fill: the accent at 14% alpha (0x24) under an accentText label. The prompt detail
  *  screen's full-width Record wears it too, so the card's pill and that button read as one
@@ -74,10 +75,10 @@ export const makeStyles = (
       ...type.badgeLabel,
       color: colors.accentText,
     },
+    // title3: the serif floor (GOO-446). It was a 19pt serif with a fixed line height, which
+    // neither the Text Size setting nor Dynamic Type could grow cleanly (goodparts-v7i).
     headline: {
-      fontFamily: type.title2.fontFamily,
-      fontSize: 19,
-      lineHeight: HEADLINE_LINE_HEIGHT,
+      ...type.title3,
       color: colors.textPrimary,
     },
     // Under the question, where the spec puts it.
@@ -116,8 +117,11 @@ export const makeStyles = (
     },
     // A tinted pill in the AA ink, not a filled accent button: white on accentDeep is
     // 3.8:1 in light mode, under AA for a text label (GOO-437 measured the orb's icon only).
+    // minHeight, not height: at accessibility text sizes the label grows past 36 and the pill
+    // grows with it instead of clipping (goodparts-v7i, A11Y-12).
     recordButton: {
-      height: RECORD_BUTTON_HEIGHT,
+      minHeight: RECORD_BUTTON_HEIGHT,
+      paddingVertical: Spacing.xs,
       flexDirection: 'row',
       alignItems: 'center',
       gap: Spacing.xs,
@@ -131,8 +135,8 @@ export const makeStyles = (
     recordLabel: {
       // A bare fontWeight falls back to the system font; pair it with the loaded bold face
       // (GOO-502).
+      ...type.callout,
       fontFamily: FontFamilies.sansBold,
-      fontSize: 14,
       fontWeight: '600',
       color: colors.accentText,
     },

@@ -34,6 +34,19 @@ export function appTopBarContentOffset(topInset: number, peekHeight = 0): number
   return safeLength(topInset) + APP_TOP_BAR_HEIGHT + safeLength(peekHeight);
 }
 
+/**
+ * How far the logo-and-actions row has grown past APP_TOP_BAR_HEIGHT.
+ *
+ * The row was a fixed 54pt and clipped its controls at the largest text sizes
+ * (A11Y-13). It is now `minHeight`, so at AX sizes it can grow. The bar is still
+ * `position: absolute`, so that growth must reach screens the same way the peek
+ * region does, or the taller row would cover their first lines (GOO-368 again).
+ * Shrinking below the minimum is impossible, so this never goes negative.
+ */
+export function appTopBarRowOverflow(rowHeight: number): number {
+  return safeLength(rowHeight - APP_TOP_BAR_HEIGHT);
+}
+
 function safeLength(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }

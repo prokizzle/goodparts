@@ -73,9 +73,7 @@ const makeStyles = (
     alignItems: 'center',
   },
   answeringLabel: {
-    fontFamily: type.subheadline.fontFamily,
-    fontSize: 13,
-    lineHeight: 18,
+    ...type.footnote,
     color: colors.textSecondary,
     textAlign: 'center',
     marginBottom: Spacing.md,
@@ -105,8 +103,7 @@ const makeStyles = (
     fontVariant: ['tabular-nums'],
   },
   recordSub: {
-    fontSize: 13.5,
-    lineHeight: 19,
+    ...type.footnote,
     color: colors.textSecondary,
     textAlign: 'center',
     marginTop: Spacing.sm,
@@ -121,9 +118,7 @@ const makeStyles = (
     paddingVertical: Spacing.xs,
   },
   transcriptText: {
-    fontFamily: type.journalBody.fontFamily,
-    fontSize: 15,
-    lineHeight: 23,
+    ...type.subheadline,
     color: colors.textPrimary,
     textAlign: 'center',
   },

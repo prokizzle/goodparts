@@ -17,6 +17,8 @@ jest.mock('../../consent/CollectionConsentNote', () => ({
 
 jest.mock('../../../theme/ThemeContext', () => ({
   useTheme: () => ({
+    // The real themed scale: the component spreads its tokens (goodparts-v7i).
+    type: jest.requireActual('../../../design-tokens/typography').makeTypography(jest.requireActual('../../../design-tokens/colors').Colors),
     colors: {
       surfaceCard: '#fff',
       hairline: '#eee',

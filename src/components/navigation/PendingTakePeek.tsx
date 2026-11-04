@@ -49,8 +49,8 @@ const SHIMMER_WIDTH_RATIO = 0.4;
  * so they are covered by tests; this file only renders and animates.
  */
 export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: PendingTakePeekProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   // The live hook, not Reanimated's useReducedMotion (captured at launch, never updates).
   const reduceMotion = useReduceMotionLive();
   const shimmer = useSharedValue(0);
@@ -189,7 +189,7 @@ export function PendingTakePeek({ content, onRetry, onDiscard, onDismiss }: Pend
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
     panel: {
       paddingHorizontal: Spacing.xl,
@@ -202,8 +202,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     statusRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
     dot: { width: 7, height: 7, borderRadius: 4 },
-    label: { fontFamily: FontFamilies.sansBold, fontSize: 13, fontWeight: '700', color: colors.textPrimary, flexShrink: 1, fontVariant: ['tabular-nums'] },
-    detail: { fontSize: 12.5, lineHeight: 17, color: colors.textSecondary },
+    label: { ...type.footnote, fontFamily: FontFamilies.sansBold, fontWeight: '700', color: colors.textPrimary, flexShrink: 1, fontVariant: ['tabular-nums'] },
+    detail: { ...type.caption, color: colors.textSecondary },
     track: {
       height: 3,
       borderRadius: 2,
@@ -220,5 +220,5 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
     },
     actionGhost: { backgroundColor: 'transparent', borderWidth: 1 },
-    actionText: { fontFamily: FontFamilies.sansBold, fontSize: 14, fontWeight: '700' },
+    actionText: { ...type.callout, fontFamily: FontFamilies.sansBold, fontWeight: '700' },
   });

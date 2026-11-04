@@ -1,3 +1,29 @@
+## 2026-11-04 — Dynamic Type ratchet: type tokens on the most-read screens (goodparts-v7i)
+
+- A ratchet in `src/design-tokens/__tests__/tokenAdoption.test.ts` counts raw `fontSize: <n>`
+  literals in `src/` and `app/`. It fails if the count rises above `FONT_SIZE_LITERAL_BASELINE`
+  (100). It also fails if the count falls without the baseline being lowered. So every
+  removal must lower the baseline, and the count can only go down. The audit found 145.
+- 45 literals moved onto type tokens, so they now follow the in-app Text Size setting and render
+  in DM Sans. Home: the entry card, day header, prompt card, record hero, pending-take peek, merge
+  banner, offline banner and Pro pill. The entry screen: back link, status badge, transcript
+  toggle and analysis sections. Settings: the avatar, rows and footers. Also the section-head link, the part chip, the
+  Parts and Insights titles and the record modal.
+- Two serif headlines were below the title3 floor (GOO-446): the day header (18) and the prompt
+  card (19). Both now use `type.title3`.
+- Fixed heights are now `minHeight` (A11Y-12, A11Y-13): the prompt card's record button and the
+  app top bar row. The bar is absolute, so it measures how far the row grows
+  (`appTopBarRowOverflow`). It adds that to the peek height that screens pad by, so a taller
+  row never covers content (GOO-368).
+- AX3 screenshots found two more defects, both now fixed. At accessibility sizes a settings
+  row puts its value under the title (`stacksRowValue`, OS font scale 1.6 and up). Before, a
+  value such as "Default" kept its width and the title broke mid-word ("typogra / phy"). Section
+  eyebrows wrap instead of truncating ("PARTS THAT SHO…").
+- `maxFontSizeMultiplier` 1.3 only where the layout cannot grow: the Pro pill and the entry
+  status badge.
+- The record timer numeral and icon glyph sizes stay literal. DepthConsentSheet is not touched:
+  it is the signed-off consent surface. The scale in `typography.ts` is unchanged.
+- `src/` and `app/` only, so OTA-safe.
 ## 2026-11-04 — Five free entries before the paywall, on iPhone and Android (goodparts-npww)
 
 - A new user records five entries again before the paywall, on both platforms. The paywall that

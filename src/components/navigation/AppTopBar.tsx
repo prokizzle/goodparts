@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,7 +13,7 @@ import { discardTranscription, retryTranscription } from '../../services/recordi
 import { LogoMark } from '../primitives';
 import { JournalTopBarActions } from '../journal/JournalTopBarActions';
 import { usePipelineJobsContext } from './PipelineJobsProvider';
-import { APP_TOP_BAR_HEIGHT } from './appTopBarMetrics';
+import { APP_TOP_BAR_HEIGHT, appTopBarRowOverflow } from './appTopBarMetrics';
 import { ActivityPeekStrip } from './ActivityPeekStrip';
 import { ActivityDrawer } from './ActivityDrawer';
 import { PendingTakePeek } from './PendingTakePeek';
@@ -49,8 +49,15 @@ export function AppTopBar() {
   const needsYouCount = useNeedsYouCount();
   useDecisionArrivalAnnouncement(needsYouCount, storeLoaded);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Published to the screens underneath, which pad by it (GOO-368).
+  // Published to the screens underneath, which pad by it (GOO-368): the peek region, plus
+  // however far the row grew past its 54 at large text sizes (goodparts-v7i, A11Y-13). The
+  // row is minHeight, so it can grow; reporting only the peek would hide its growth.
   const { setPeekHeight } = useAppTopBarInset();
+  const [peekRegion, setPeekRegion] = useState(0);
+  const [rowOverflow, setRowOverflow] = useState(0);
+  useLayoutEffect(() => {
+    setPeekHeight(peekRegion + rowOverflow);
+  }, [peekRegion, rowOverflow, setPeekHeight]);
 
   // The peek region holds ONE occupant: a pending take outranks the pipeline
   // strip, which stays reachable through the drawer.
@@ -104,7 +111,11 @@ export function AppTopBar() {
         { paddingTop: insets.top, backgroundColor: colors.background, borderBottomColor: colors.hairline },
       ]}
     >
-      <View style={styles.row}>
+      <View
+        testID="app-top-bar-row"
+        style={styles.row}
+        onLayout={(e) => setRowOverflow(appTopBarRowOverflow(e.nativeEvent.layout.height))}
+      >
         <LogoMark />
         <View style={{ flex: 1 }} />
         <JournalTopBarActions
@@ -132,7 +143,7 @@ export function AppTopBar() {
           height to 0 and re-measures — widening the one-frame window where the screens
           below are still padding for the old height. Unkeyed, React reuses the view and
           the height changes in a single layout pass. */}
-      <View onLayout={(e) => setPeekHeight(e.nativeEvent.layout.height)}>
+      <View onLayout={(e) => setPeekRegion(e.nativeEvent.layout.height)}>
         {/* No entering/exiting layout animation here. It used to slide in with
             SlideInUp, and this was the only Reanimated layout animation in the app —
             inside a `position: absolute` parent, where the entering view could be left
@@ -171,8 +182,10 @@ const styles = StyleSheet.create({
     zIndex: ZIndex.header,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  // minHeight: chrome text is capped (maxFontSizeMultiplier), but whatever still grows the
+  // row is measured and published, so the screens below never sit under it.
   row: {
-    height: APP_TOP_BAR_HEIGHT,
+    minHeight: APP_TOP_BAR_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,

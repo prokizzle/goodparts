@@ -4,7 +4,9 @@ import { RecordHeroFooter } from '../recordHero/RecordHeroFooter';
 
 jest.mock('../../../theme/ThemeContext', () => {
   const colors = { accentText: '#7a5230', errorText: '#900' };
-  return { useTheme: () => ({ colors }) };
+  // The real themed scale: the footer spreads its tokens (goodparts-v7i).
+  const type = jest.requireActual('../../../design-tokens/typography').makeTypography(jest.requireActual('../../../design-tokens/colors').Colors);
+  return { useTheme: () => ({ colors, type }) };
 });
 // The grant row asks the OS; the stub marks where it would render.
 jest.mock('../../permissions/MicrophoneAccess', () => {

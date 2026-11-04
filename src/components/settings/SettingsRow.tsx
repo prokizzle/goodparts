@@ -1,10 +1,10 @@
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { HitTarget, Radius, Spacing } from '../../design-tokens/spacing';
-import { Typography } from '../../design-tokens/typography';
 import { GoodPartsIcon } from '../GoodPartsIcon';
 import type { GoodPartsIconName } from '../iconGlyphs';
 import type { SettingsIconTint } from './settingsConfig';
+import { stacksRowValue } from './settingsRowLayout';
 
 export interface SettingsRowProps {
   icon?: GoodPartsIconName;
@@ -22,6 +22,13 @@ export interface SettingsRowProps {
 export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, destructive, last, badge, onPress }: SettingsRowProps) {
   const { colors, type } = useTheme();
   const tint = iconColor ? colors[iconColor] : colors.textSecondary;
+  // At AX sizes the value moves under the title so the title keeps whole words.
+  const stacked = stacksRowValue(useWindowDimensions().fontScale);
+  const valueText = value ? (
+    <Text style={[type.callout, !stacked && styles.rowValue, { color: colors.textSecondary }]} numberOfLines={stacked ? 2 : 1}>
+      {value}
+    </Text>
+  ) : null;
   return (
     <TouchableOpacity
       style={[styles.row, !last && { borderBottomWidth: 0.5, borderBottomColor: colors.hairline }]}
@@ -43,23 +50,20 @@ export function SettingsRow({ icon, iconColor, title, subtitle, value, toggle, d
       ) : null}
       <View style={styles.text}>
         {/* errorText, not error: the light `error` fill fails AA as text. */}
-        <Text style={[styles.rowTitle, { color: destructive ? colors.errorText : colors.textPrimary }]}>{title}</Text>
+        <Text style={[type.subheadline, { color: destructive ? colors.errorText : colors.textPrimary }]}>{title}</Text>
         {subtitle ? (
-          <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
+          <Text style={[type.caption, styles.rowSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
             {subtitle}
           </Text>
         ) : null}
+        {stacked ? valueText : null}
       </View>
       {badge ? (
         <View style={[styles.badge, { backgroundColor: colors.primary + '14' }]}>
           <Text style={[type.badgeLabel, { color: colors.primary }]}>{badge}</Text>
         </View>
       ) : null}
-      {value ? (
-        <Text style={[styles.rowValue, { color: colors.textSecondary }]} numberOfLines={1}>
-          {value}
-        </Text>
-      ) : null}
+      {stacked ? null : valueText}
       {toggle !== undefined ? (
         <View style={[styles.toggle, { backgroundColor: toggle ? colors.primary : colors.switchTrackOff }]}>
           <View style={[styles.toggleKnob, { backgroundColor: colors.switchThumb }, toggle && styles.toggleKnobOn]} />
@@ -88,9 +92,8 @@ const styles = StyleSheet.create({
   },
   rowIcon: { width: ICON_TILE, height: ICON_TILE, borderRadius: Radius.sm, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1 },
-  rowTitle: { fontFamily: Typography.body.fontFamily, fontSize: 15 },
-  rowSubtitle: { fontFamily: Typography.caption.fontFamily, fontSize: 12, marginTop: Spacing.xs },
-  rowValue: { fontFamily: Typography.caption.fontFamily, fontSize: 14, flexShrink: 1 },
+  rowSubtitle: { marginTop: Spacing.xs },
+  rowValue: { flexShrink: 1 },
   badge: { paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs, borderRadius: Radius.sm },
   toggle: { width: TRACK_WIDTH, height: TRACK_HEIGHT, borderRadius: TRACK_HEIGHT / 2 },
   toggleKnob: {

@@ -48,7 +48,9 @@ export function JournalTopBarActions({
               accentText (accentDeep failed AA on light); the pill's accent
               tint fill below stays. */}
           <GoodPartsIcon name="sparkles" size={12} color={colors.accentText} />
-          <Text style={styles.proPillText}>Pro</Text>
+          <Text style={styles.proPillText} maxFontSizeMultiplier={BADGE_MAX_FONT_SCALE}>
+            Pro
+          </Text>
         </TouchableOpacity>
       )}
       <IconButton icon="gear" onPress={onOpenSettings} label="Settings" />
@@ -132,10 +134,10 @@ const makeStyles = (
     },
     // GOO-438: 11px informational label — accentDeep measured 2.82:1 on the
     // light surface; accentText clears 4.5:1 on the pill's accent+'22' tint.
+    // Capped like the badge: the bar row holds it, and chrome that grows unbounded would
+    // push the row past the height the screens below pad for (goodparts-v7i, A11Y-13).
     proPillText: {
-      fontFamily: type.captionBold.fontFamily,
-      fontSize: 11,
-      fontWeight: '700',
+      ...type.microLabel,
       color: colors.accentText,
     },
   });

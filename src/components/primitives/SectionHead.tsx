@@ -18,7 +18,7 @@ export function SectionHead({ title, action, actionLabel, onAction, style }: Sec
   const { colors, type } = useTheme();
   return (
     <View style={[styles.sectionHead, style]}>
-      <Text accessibilityRole="header" style={[type.sectionEyebrow, styles.title, { color: colors.textSecondary }]} numberOfLines={1}>
+      <Text accessibilityRole="header" style={[type.sectionEyebrow, styles.title, { color: colors.textSecondary }]}>
         {title}
       </Text>
       {action && onAction && <SectionLink label={action} accessibilityLabel={actionLabel} onPress={onAction} />}
@@ -37,7 +37,7 @@ interface SectionLinkProps {
 /** A section head's action link ("See all ›"), also for a link that has no head above it, so
  *  every such link on a screen looks the same. */
 export function SectionLink({ label, accessibilityLabel, onPress, style }: SectionLinkProps) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -46,7 +46,7 @@ export function SectionLink({ label, accessibilityLabel, onPress, style }: Secti
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole="button"
     >
-      <Text style={[styles.sectionActionText, { color: colors.textSecondary }]}>{label}</Text>
+      <Text style={[type.footnote, styles.sectionActionText, { color: colors.textSecondary }]}>{label}</Text>
       <GoodPartsIcon name="chevronRight" size={14} color={colors.textSecondary} />
     </TouchableOpacity>
   );
@@ -71,7 +71,6 @@ const styles = StyleSheet.create({
   },
   sectionActionText: {
     fontFamily: FontFamilies.sansBold,
-    fontSize: 13,
     fontWeight: '600',
   },
 });

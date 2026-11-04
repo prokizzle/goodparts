@@ -2,7 +2,7 @@ import { StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyl
 import { type RoleKey } from '../../design-tokens/colors';
 import { ActiveOpacity } from '../../design-tokens/interaction';
 import { HitTarget, Spacing, hitSlopToReach } from '../../design-tokens/spacing';
-import { Typography } from '../../design-tokens/typography';
+import { FontFamilies } from '../../design-tokens/typography';
 import { useTheme } from '../../theme/ThemeContext';
 import { InlineError, PartChip, SectionHead, SkeletonRows, SurfaceCard } from '../primitives';
 import type { EntryReflectionCard } from './entryReflectionCard';
@@ -45,7 +45,7 @@ export function EntryAnalysisSections({
   sectionStyle,
 }: EntryAnalysisSectionsProps) {
   const { colors, type } = useTheme();
-  const styles = makeStyles(colors);
+  const styles = makeStyles(colors, type);
 
   return (
     <>
@@ -144,14 +144,14 @@ export function EntryAnalysisSections({
 // suggests. 4pt/side of horizontal slop covers the short-name case.
 const PART_CHIP_SLOP = hitSlopToReach(36, 24);
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
     card: { padding: Spacing.cardPadding },
     chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
     partsLoading: { paddingVertical: Spacing.md },
     partsEmpty: { marginTop: Spacing.xs, alignItems: 'flex-start' },
     emptyAction: { minHeight: HitTarget, justifyContent: 'center' },
-    emptyActionText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.accentText },
+    emptyActionText: { ...type.callout, fontFamily: FontFamilies.sansBold, color: colors.accentText },
     partList: { gap: Spacing.md },
     partRow: { gap: Spacing.xs, alignItems: 'flex-start' },
     // partRow is full-width (stretched in partList), so capping the tap target at
@@ -159,14 +159,12 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     // instead of letting it overflow on one line.
     partChipTouch: { maxWidth: '100%' },
     quote: {
-      fontFamily: Typography.body.fontFamily,
-      fontSize: 14,
-      lineHeight: 20,
+      ...type.callout,
       fontStyle: 'italic',
       color: colors.textSecondary,
       paddingLeft: Spacing.xs,
     },
     personRow: { gap: 2 },
-    personName: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textPrimary },
-    personContext: { fontFamily: Typography.body.fontFamily, fontSize: 13, lineHeight: 19, color: colors.textSecondary },
+    personName: { ...type.subheadline, fontFamily: FontFamilies.sansBold, color: colors.textPrimary },
+    personContext: { ...type.footnote, color: colors.textSecondary },
   });

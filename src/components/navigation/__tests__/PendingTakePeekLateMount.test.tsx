@@ -15,6 +15,7 @@ jest.mock('../../consent/CollectionConsentNote', () => ({ CollectionConsentNoteA
 jest.mock('../../../theme/ThemeContext', () => ({
   useTheme: () => ({
     colors: { surfaceCard: '#fff', hairline: '#eee', accent: '#c4956a', error: '#c45b4a', textPrimary: '#222', textSecondary: '#555', textOnPrimary: '#fff' },
+    type: jest.requireActual('../../../design-tokens/typography').makeTypography(jest.requireActual('../../../design-tokens/colors').Colors),
   }),
 }));
 jest.mock('react-native-reanimated', () => {

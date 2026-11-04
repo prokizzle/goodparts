@@ -1,7 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { RoleKey } from '../../design-tokens/colors';
 import { chipLabelColor } from '../../design-tokens/contrast';
-import { Typography } from '../../design-tokens/typography';
 import { Radius } from '../../design-tokens/spacing';
 import { useTheme } from '../../theme/ThemeContext';
 
@@ -16,7 +15,7 @@ export function PartChip({ role = 'unknown', label, tone, compact = false }: Par
   // GOO-437: role colors resolve through the theme; the old module-scope ROLES
   // froze the light hues into dark mode. Own-property guarded (callers cast
   // arbitrary strings to RoleKey) so a prototype-member key can't leak a function.
-  const { colors, roles } = useTheme();
+  const { colors, roles, type } = useTheme();
   const roleInfo = Object.hasOwn(roles, role) ? roles[role] : roles.unknown;
   const chipTone = tone ?? roleInfo.color;
   // goodparts-0i1: the tone keeps the dot and the tint; the label is the same hue, darkened (or,
@@ -34,8 +33,8 @@ export function PartChip({ role = 'unknown', label, tone, compact = false }: Par
       <View style={[styles.partChipDot, { backgroundColor: chipTone }]} />
       <Text
         style={[
+          compact ? type.chipLabel : type.captionBold,
           styles.partChipText,
-          compact && styles.partChipTextCompact,
           { color: labelColor },
         ]}
       >
@@ -70,11 +69,5 @@ const styles = StyleSheet.create({
   },
   partChipText: {
     flexShrink: 1,
-    fontFamily: Typography.captionBold.fontFamily,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  partChipTextCompact: {
-    fontSize: 11,
   },
 });

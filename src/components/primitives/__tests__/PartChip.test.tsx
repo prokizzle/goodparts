@@ -6,7 +6,8 @@ import { PartChip } from '../PartChip';
 
 jest.mock('../../../theme/ThemeContext', () => {
   const { Colors: palette, makeRoles: roles } = jest.requireActual('../../../design-tokens/colors');
-  return { useTheme: () => ({ colors: palette, roles: roles(palette) }) };
+  const { makeTypography } = jest.requireActual('../../../design-tokens/typography');
+  return { useTheme: () => ({ colors: palette, roles: roles(palette), type: makeTypography(palette) }) };
 });
 
 // A variable, as callers pass it: a literal `role` prop reads as an ARIA role to the linter.

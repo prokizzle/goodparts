@@ -81,7 +81,7 @@ export default function InsightsTab() {
                     deliberately NOT used: one theme accent per view, and a server hex
                     has no dark-mode pairing or contrast guarantee. */}
                 <Text style={[type.sectionEyebrow, styles.eyebrow, { color: colors.accentText }]}>{insight.type.toUpperCase()}</Text>
-                <Text numberOfLines={2} style={[type.title2, { fontSize: 20 }]}>{insight.title}</Text>
+                <Text numberOfLines={2} style={type.title3}>{insight.title}</Text>
                 <Text numberOfLines={4} style={[type.subheadline, styles.body, { color: colors.textSecondary }]}>{plainEntryRefs(insight.body, insight.evidence)}</Text>
                 {span ? (
                   <Text numberOfLines={2} style={[type.caption, styles.span, { color: colors.textMuted }]}>{span}</Text>
@@ -102,7 +102,7 @@ export default function InsightsTab() {
 }
 const makeStyles = (c: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
   header: { paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.lg },
-  title: { fontSize: 32, marginTop: Spacing.xs },
+  title: { marginTop: Spacing.xs },
   card: { marginHorizontal: Spacing.screenHorizontal, marginBottom: Spacing.md, padding: Spacing.cardPadding, borderRadius: Radius.xl, backgroundColor: c.surfaceCard, borderWidth: 0.5, borderColor: c.hairline },
   // Corner of the card, above the reflect action rather than inside it.
   cardMenu: { position: 'absolute', top: Spacing.xs, right: Spacing.xs, zIndex: ZIndex.raised },

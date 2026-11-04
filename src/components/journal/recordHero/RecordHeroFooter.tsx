@@ -18,8 +18,8 @@ interface RecordHeroFooterProps {
  *  (useOrphanedStartAnnouncement), and a failed save by RecordingProvider
  *  (useFailedSaveAnnouncement). A live region read both a second time on Android (GOO-732). */
 export function RecordHeroFooter({ error, hint, align = 'center' }: RecordHeroFooterProps) {
-  const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const { colors, type } = useTheme();
+  const styles = makeStyles(colors, type);
   const alignment = align === 'start' ? styles.alignStart : null;
   if (error === MIC_DENIED_ERROR) return <MicrophoneAccess />;
   if (error) {
@@ -35,22 +35,20 @@ export function RecordHeroFooter({ error, hint, align = 'center' }: RecordHeroFo
   return null;
 }
 
-const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
+const makeStyles = (c: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
     // errorText, not error: `error` is the fill colour and fails AA as copy.
     errorText: {
+      ...type.caption,
       marginTop: Spacing.md,
-      fontSize: 12,
-      lineHeight: 17,
       color: c.errorText,
       textAlign: 'center',
     },
     // GOO-438: 12px informational hint — accentDeep measured 2.82:1 on light
     // surfaces, so it reads in accentText.
     hintText: {
+      ...type.caption,
       marginTop: Spacing.md,
-      fontSize: 12,
-      lineHeight: 17,
       color: c.accentText,
       textAlign: 'center',
     },

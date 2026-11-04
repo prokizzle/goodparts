@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HitTarget, Radius, Spacing } from '../../src/design-tokens/spacing';
 import { transcriptDisclosure } from '../../src/components/journal/transcriptDisclosure';
 import { CrisisResourcesCard } from '../../src/components/journal/CrisisResourcesCard';
-import { FontFamilies, Typography } from '../../src/design-tokens/typography';
+import { FontFamilies } from '../../src/design-tokens/typography';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { InlineError, SectionHead, SkeletonRows, SurfaceCard } from '../../src/components/primitives';
 import { EntryAnalysisSections, type EntryPart, type EntryPerson } from '../../src/components/journal/EntryAnalysisSections';
@@ -65,7 +65,7 @@ const NO_REVIEW_CANDIDATES: ReviewCandidates = { partIds: [], personIds: [] };
 
 export default function EntryDetail() {
   const { colors, type } = useTheme();
-  const styles = makeStyles(colors);
+  const styles = makeStyles(colors, type);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   // goodparts-avw: names the tab Back returns to, or none; goodparts-qzz replaces it with the native header.
@@ -421,7 +421,7 @@ export default function EntryDetail() {
           {back.label ? <Text style={styles.backText}>{back.label}</Text> : null}
         </TouchableOpacity>
         <View style={[styles.statusBadge, { backgroundColor: badge.color + '22' }]}>
-          <Text style={[styles.statusBadgeText, { color: badge.color }]}>{badge.label}</Text>
+          <Text style={[styles.statusBadgeText, { color: badge.color }]} maxFontSizeMultiplier={BADGE_MAX_FONT_SCALE}>{badge.label}</Text>
         </View>
         {/* Renders nothing until there is something to copy — an entry still
             transcribing has no fields (GOO-366). */}
@@ -601,7 +601,10 @@ export default function EntryDetail() {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+/** The status badge sits in the header row beside Back; it caps like the top bar's badge. */
+const BADGE_MAX_FONT_SCALE = 1.3;
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors'], type: ReturnType<typeof useTheme>['type']) =>
   StyleSheet.create({
   notFound: { flex: 1, backgroundColor: colors.background, paddingHorizontal: Spacing.screenHorizontal },
   notFoundTitle: { marginTop: Spacing.xxl },
@@ -625,9 +628,9 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     alignItems: 'center',
     gap: Spacing.xs,
   },
-  backText: { fontFamily: Typography.headline.fontFamily, fontSize: 15, color: colors.textSecondary },
+  backText: { ...type.subheadline, fontFamily: FontFamilies.sansBold, color: colors.textSecondary },
   statusBadge: { paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs, borderRadius: Radius.sm },
-  statusBadgeText: { fontFamily: FontFamilies.sansBold, fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
+  statusBadgeText: { ...type.badgeLabel, fontWeight: '700', textTransform: 'uppercase' },
   body: { paddingHorizontal: Spacing.screenHorizontal },
   // Date and time: tabular so digits don't jitter between entries.
   dateLine: { marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
@@ -649,8 +652,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   // GOO-438: link-like disclosure label — informational text; accentDeep was
   // 2.82:1 on the light surface, so it reads in accentText.
   transcriptToggleText: {
+    ...type.callout,
     fontFamily: FontFamilies.sansBold,
-    fontSize: 13.5,
     fontWeight: '600',
     color: colors.accentText,
   },
@@ -681,5 +684,5 @@ const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   deleteError: { marginTop: Spacing.sm },
   deletingLine: { marginTop: Spacing.sm },
   // GOO-437: on-primary ink (white was 2.15:1 on the dark palette's sage primary).
-  retryText: { fontFamily: Typography.headline.fontFamily, fontSize: 14, color: colors.textOnPrimary },
+  retryText: { ...type.callout, fontFamily: FontFamilies.sansBold, color: colors.textOnPrimary },
   });

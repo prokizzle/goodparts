@@ -13,11 +13,11 @@ export const HOME_OFFLINE_MESSAGE = "You're offline. Your journal will catch up 
 
 /** Shown while the device is offline, with what being offline means on this screen. */
 export function OfflineBanner({ message }: { message: string }) {
-  const { colors } = useTheme();
+  const { colors, type } = useTheme();
   return (
     <View style={[styles.banner, { backgroundColor: colors.surfaceDeep }]}>
       {/* textPrimary: textSecondary measured 3.92:1 on light surfaceDeep (goodparts-0i1). */}
-      <Text style={[styles.bannerText, { color: colors.textPrimary }]}>{message}</Text>
+      <Text style={[type.footnote, styles.bannerText, { color: colors.textPrimary }]}>{message}</Text>
     </View>
   );
 }
@@ -58,7 +58,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     borderRadius: Radius.md,
   },
-  bannerText: { fontSize: 13, textAlign: 'center' },
+  // DM Sans through the token; a bare fontSize rendered in the system font (DS-02).
+  bannerText: { textAlign: 'center' },
   footer: { alignItems: 'center', paddingVertical: Spacing.xl, paddingHorizontal: Spacing.xl, gap: Spacing.sm },
   footerError: { alignSelf: 'stretch' },
 });

@@ -1,6 +1,7 @@
 import {
   APP_TOP_BAR_HEIGHT,
   appTopBarContentOffset,
+  appTopBarRowOverflow,
 } from '../appTopBarMetrics';
 
 describe('appTopBarMetrics', () => {
@@ -55,5 +56,21 @@ describe('appTopBarMetrics', () => {
     expect(appTopBarContentOffset(59, -20)).toBe(113);
     expect(appTopBarContentOffset(Number.NaN, 10)).toBe(APP_TOP_BAR_HEIGHT + 10);
     expect(appTopBarContentOffset(Number.POSITIVE_INFINITY)).toBe(APP_TOP_BAR_HEIGHT);
+  });
+
+  // goodparts-v7i / A11Y-13: the row is minHeight now, so at AX text sizes it grows.
+  describe('appTopBarRowOverflow', () => {
+    it('is zero while the row sits at its minimum height', () => {
+      expect(appTopBarRowOverflow(APP_TOP_BAR_HEIGHT)).toBe(0);
+    });
+
+    it('reports exactly how far a grown row extends past the minimum', () => {
+      expect(appTopBarRowOverflow(70)).toBe(16);
+    });
+
+    it('never goes negative or non-finite', () => {
+      expect(appTopBarRowOverflow(40)).toBe(0);
+      expect(appTopBarRowOverflow(Number.NaN)).toBe(0);
+    });
   });
 });

@@ -76,7 +76,7 @@ export default function PartsTab() {
                 <GoodPartsIcon name={partRoleGlyph(p.roleCategory)} size={22} color={p.color || roleCategoryToColor(colors, p.roleCategory)} />
               </View>
               <View style={styles.rowText}>
-                <Text numberOfLines={1} style={[type.title2, { fontSize: 20 }]}>{p.name}</Text>
+                <Text numberOfLines={1} style={type.title3}>{p.name}</Text>
                 <Text numberOfLines={1} style={[type.caption, styles.meta, { color: colors.textMuted }]}>
                   {p.roleCategory}{p.frequency != null ? ` · ${entryCountLabel(p.frequency)}` : ''}
                 </Text>
@@ -90,7 +90,7 @@ export default function PartsTab() {
 }
 const styles = StyleSheet.create({
   header: { paddingHorizontal: Spacing.xxl, paddingBottom: Spacing.lg },
-  title: { fontSize: 32, marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
+  title: { marginTop: Spacing.xs, fontVariant: ['tabular-nums'] },
   systemAction: { minHeight: HitTarget, justifyContent: 'center', alignSelf: 'flex-start', paddingVertical: Spacing.sm },
   subtitle: { marginTop: Spacing.xs },
   card: { marginHorizontal: Spacing.screenHorizontal, marginBottom: Spacing.md, padding: Spacing.cardPadding, borderRadius: Radius.lg, borderWidth: 0.5 },
