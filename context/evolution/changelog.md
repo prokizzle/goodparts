@@ -45,6 +45,16 @@
 - The record timer numeral and icon glyph sizes stay literal. DepthConsentSheet is not touched:
   it is the signed-off consent surface. The scale in `typography.ts` is unchanged.
 - `src/` and `app/` only, so OTA-safe.
+
+## 2026-11-04 — The letter screen's free-entries line names its Try again button (goodparts-zqph)
+
+- A typed letter refused for the free entries said "tap Retry", the journal card's button, but the
+  letter screen's button reads "Try again". It now says "You’re out of free entries. Subscribe, then
+  tap Try again to save this one." (`LETTER_COPY.failedTrial`, built from the same constant as
+  `tryAgain`). The journal's `SAVE_GATE_MESSAGE` is unchanged. The coordinator made the copy call.
+- `letterPhase.test.ts` pins the line to the button's label; `LetterScreen.test.tsx` checks both
+  show together. The daily-limit line still says "Tap Retry tomorrow" there; left as it is.
+
 ## 2026-11-04 — Five free entries before the paywall, on iPhone and Android (goodparts-npww)
 
 - A new user records five entries again before the paywall, on both platforms. The paywall that

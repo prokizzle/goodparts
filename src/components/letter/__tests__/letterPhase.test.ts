@@ -47,9 +47,19 @@ describe('letterSaveFailure', () => {
   });
 
   // goodparts-npww: the five free entries are back on every platform, so a typed letter past them
-  // gets the journal's free-entries line, as before goodparts-7sf.
-  it('uses the journal’s free-entries line when the free entries are used up', () => {
-    expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: SAVE_GATE_MESSAGE });
+  // is refused for them. goodparts-zqph: the journal's line says "tap Retry", but this screen's
+  // button reads "Try again", so the letter says that.
+  it('says the free entries are used up, and names the screen’s Try again button', () => {
+    expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: LETTER_COPY.failedTrial });
+    expect(LETTER_COPY.failedTrial).toBe('You’re out of free entries. Subscribe, then tap Try again to save this one.');
+  });
+
+  it('names the button exactly as the footer labels it after a refused save', () => {
+    const { message } = letterSaveFailure(pgError('trial_exhausted'), true);
+    expect(message).toContain(`tap ${LETTER_COPY.tryAgain} `);
+    expect(message).not.toMatch(/\bRetry\b/);
+    // The journal's line, word for word, but for the button's name and this file's curly apostrophe.
+    expect(message).toBe(SAVE_GATE_MESSAGE.replace('Retry', LETTER_COPY.tryAgain).replaceAll("'", '’'));
   });
 
   it('uses the journal’s own line for the daily limit', () => {

@@ -9,11 +9,14 @@
  * spaced em dash, for Vale. letterCopy.test.ts holds these rules.
  *
  * Not here, because each is reused unchanged and reviewed where it lives: the Visit's Back label and
- * its pill (VisitButton), the microphone grant row, the trial and daily-limit lines, and the crisis
- * resources card.
+ * its pill (VisitButton), the microphone grant row, the daily-limit line, and the crisis resources
+ * card. The free-entries line is here, as `failedTrial`, because it names this screen's button.
  */
 
 import type { UnsentLetterAddresseeKind } from '../../services/unsentLetterAddressee';
+
+/** The footer's label after a refused save; the free-entries line names it (goodparts-zqph). */
+const TRY_AGAIN = 'Try again';
 
 export const LETTER_COPY = {
   // Home: the entry under the self-finding practice.
@@ -51,7 +54,7 @@ export const LETTER_COPY = {
   fewWords: 'A few more words and it can be saved.',
   save: 'Save letter',
   saving: 'Saving…',
-  tryAgain: 'Try again',
+  tryAgain: TRY_AGAIN,
   record: 'Record',
   recordHint: 'Records your letter. It’s saved to your journal when you stop.',
   recordAgain: 'Record again',
@@ -66,8 +69,10 @@ export const LETTER_COPY = {
     'It becomes a letter in your journal once it’s transcribed. If who it’s to isn’t in your journal anymore by then, its card in your journal will say so.',
   backHome: 'Back home',
 
-  // A failed save, one line per refusal a letter can meet. The trial and daily-limit lines are the
-  // journal's own (data/trial.ts).
+  // A failed save, one line per refusal a letter can meet. The daily-limit line is the journal's own
+  // (data/trial.ts). The free-entries line is the journal's too, but names this screen's button,
+  // which reads Try again, not Retry (goodparts-zqph).
+  failedTrial: `You’re out of free entries. Subscribe, then tap ${TRY_AGAIN} to save this one.`,
   failedRetry: 'Couldn’t save this letter. Check your connection and try again.',
   failedTooShort: 'This letter is a little short to save. Add a few more words.',
   failedAddressee: 'That part or person isn’t in your journal anymore, so this letter wasn’t saved. Choose who it’s to again.',

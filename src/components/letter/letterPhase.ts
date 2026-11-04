@@ -12,7 +12,7 @@
  * refused) unlocks them.
  */
 
-import { gateRejectionMessage } from '../../data/trial';
+import { gateRejectionMessage, isTrialExhaustedError } from '../../data/trial';
 import { isSessionMismatch } from '../../supabase/expectedCaller';
 import { shouldDropLetterAddressee } from '../../services/transcriptionQueue';
 import type { UnsentLetterAddressee } from '../../services/unsentLetterAddressee';
@@ -55,6 +55,9 @@ export interface LetterSaveFailure {
  */
 export function letterSaveFailure(error: unknown, sessionCurrent: boolean): LetterSaveFailure {
   if (!sessionCurrent || isSessionMismatch(error)) return { refusal: 'account_changed', message: LETTER_COPY.failedAccount };
+  // The journal's free-entries line says "tap Retry", its card's button. This screen's button reads
+  // Try again, so a letter refused for the free entries gets its own line (goodparts-zqph).
+  if (isTrialExhaustedError(error)) return { refusal: 'gate', message: LETTER_COPY.failedTrial };
   const gate = gateRejectionMessage(error);
   if (gate !== null) return { refusal: 'gate', message: gate };
   const message = typeof (error as { message?: unknown } | null)?.message === 'string'
