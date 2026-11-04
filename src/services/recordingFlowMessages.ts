@@ -32,14 +32,6 @@ export const SAVE_FAILED_MESSAGE = 'Could not save your recording. Try again.';
  *  The take is safely on disk: the user subscribes, then taps Retry. */
 export const SAVE_GATE_MESSAGE = "You're out of free entries. Subscribe, then tap Retry to save this one.";
 
-/** The iPhone card for the same refusal (goodparts-7sf, decision 042). iPhone has no free entries:
- *  the store's 3-day trial replaced them, so a take reaches the server's backstop only when it got
- *  past a RevenueCat outage. "Subscribe" covers starting the trial, which is a subscription; the
- *  paywall itself offers the trial when this account can start it. Android too since goodparts-91h;
- *  the line above is left for a platform without a store. */
-export const STORE_TRIAL_SAVE_GATE_MESSAGE =
-  'Saving this entry needs GoodParts Pro. Your recording is safe: subscribe, then tap Retry.';
-
 /** Failed-card copy when the save was refused by the server's daily cap, 50 new entries a day
  *  (`c_daily_limit` in submit_entry and submit_audio_entry). Subscribers reach it too, so it never
  *  mentions free entries or subscribing (GOO-764). The take is safely on disk for tomorrow. */

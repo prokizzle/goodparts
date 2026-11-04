@@ -99,10 +99,10 @@ first entry, Day-7 retention, free-to-Pro conversion) are goals with no measured
 - **Stores:** live on the App Store as "GoodParts: Voice Parts Journal" (released 2026-10-11)
   and in production on Google Play (1.0.3, `versionCode` 20, per `scripts/play-status.mjs` on
   2026-10-29). iPhone only, iOS 18 or later; `supportsTablet` is false (`app.json`).
-- **Pricing:** GoodParts Pro, $4.99 a month or $34.99 a year; no lifetime purchase. From 1.0.4
-  on iPhone, the free model is a 3-day App Store trial on Annual, offered only to an eligible
-  Apple ID; recording needs Pro, a trial included (decision 042). On Android it is 5 entries in
-  total (`src/data/trial.ts`). Pro gates recording past the trial and nothing else. The server
+- **Pricing:** GoodParts Pro, $4.99 a month or $34.99 a year; no lifetime purchase. On iPhone and
+  Android, 5 free entries in total (`src/data/trial.ts`); then the paywall, which offers a 3-day
+  store trial on Annual where the store allows it (decision 042, amended by goodparts-npww). Pro
+  gates recording past the free entries and nothing else. The server
   still refuses a sixth entry without Pro on both platforms.
 - **Deletion:** delete one entry, delete all data, or delete the account. Single-entry delete
   is live: `DELETE_ENTRY_COPY_REVIEWED` became true in f0e38dd82 (2026-10-09), and both store

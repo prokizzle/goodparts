@@ -1,5 +1,4 @@
 import * as Sentry from '@sentry/react-native';
-import { Platform } from 'react-native';
 import { gateRejectionMessage, isExpectedGateRejection } from '../../data/trial';
 import { isSessionMismatch } from '../../supabase/expectedCaller';
 import {
@@ -151,7 +150,7 @@ export async function handleTranscriptionFailure(job: TranscriptionJob, raw: unk
   }
   notifyFailed(
     job.jobId,
-    gateRejectionMessage(e, Platform.OS) ?? normalizeRecordingError(e, 'Transcription failed'),
+    gateRejectionMessage(e) ?? normalizeRecordingError(e, 'Transcription failed'),
     job.uid,
   );
   queueRuntime.queueState = failJob(queueRuntime.queueState, job.jobId);

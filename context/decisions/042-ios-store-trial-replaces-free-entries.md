@@ -2,6 +2,8 @@
 
 **Status:** Accepted 2026-10-30 (goodparts-7sf, epic goodparts-ei2, plan items T4, T5, T6, T10).
 Extended to Android 2026-11-01 (goodparts-91h, plan item T3); see the second amendment.
+**Amended 2026-11-04 (goodparts-npww):** the five free entries are back on iOS and Android, before
+the paywall and its 3-day trial; see the third amendment. The trial no longer replaces them.
 Nick decided each point below and approved every string on 2026-10-30.
 **Related:** decision 007 (IAP via RevenueCat), backend decision 034 (server-side kill switches),
 goodparts-9yw (Android cannot sell yet), goodparts-x37 (the App Store intro offer),
@@ -120,3 +122,29 @@ T3 of goodparts-ei2 applies:
   strings are the approved iOS ones, reused as they are.
 - Fail-open, the server limit of 5 and no grandfathering apply as above. `src/` only; the
   fingerprints above are unchanged.
+
+### Amendment: five free entries come back, before the trial (goodparts-npww), 2026-11-04
+
+A funnel trace on 2026-11-04 covered every signup since 2026-10-11: 58 signups, 37 consents, 2
+strangers who ever saved an entry, 0 subscriptions. With the paywall on the first record tap, a
+new user had to start a store trial before seeing one reflection or one part, and almost nobody
+did. Nick delegated the call on 2026-11-04; the coordinator decided:
+
+- **Five free entries on every platform, then the paywall.** `usesStoreTrial` is gone.
+  `shouldBlockRecordingForTrial` counts entries everywhere, as it did before this decision: no
+  block until `trialEntriesUsed` reaches `TRIAL_LIMIT` (5).
+- **The paywall keeps the 3-day trial on Annual.** `readAnnualTrialOffer` and the trial's billing
+  terms are unchanged, so the paywall a user meets after the fifth entry offers the trial wherever
+  the store will apply it.
+- **The approved free-entry copy returns:** the "one free entry left" notice on home, the "last
+  free entry" notice on the entry page, the parts reveal on the paywall and `SAVE_GATE_MESSAGE`,
+  on both platforms, for typed letters too. No new strings. `STORE_TRIAL_SAVE_GATE_MESSAGE` and
+  `LETTER_COPY.failedStoreTrialGate` are retired with the branch that used them.
+- **An unread entitlement still fails open** (`entitlementKnown`), now on every platform: a
+  subscriber past the five entries is never sent to the paywall while RevenueCat identifies them.
+- **The server limit was 5 throughout**, so no migration. Cost is about $0.025 an entry, about
+  $0.13 a free user.
+- **No grandfathering either way.** An account that used entries under the old model keeps its
+  server count: one with fewer than five recorded has the rest to use.
+- `src/` only, so OTA-safe. Fingerprints are unchanged (iOS 226 sources, Android 181).
+

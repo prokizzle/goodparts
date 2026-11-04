@@ -71,7 +71,7 @@ describe('PurchaseUnconfirmedError', () => {
   it('reads to the drain as a terminal failure that is not the gate, and frees the upload', () => {
     const e = new PurchaseUnconfirmedError(refused());
     expect(isExpectedGateRejection(e)).toBe(false);
-    expect(gateRejectionMessage(e, 'android')).toBeNull();
+    expect(gateRejectionMessage(e)).toBeNull();
     expect(classifyTranscriptionFailure(e, isExpectedGateRejection(e))).toBe('terminal');
     expect(shouldDiscardUploadedAudio(e)).toBe(true);
   });
@@ -92,7 +92,7 @@ describe('PurchaseSyncCancelledError', () => {
   it('frees the upload on the strength of the refusal, and is neither the gate nor a network blip', () => {
     const e = new PurchaseSyncCancelledError(refused());
     expect(isExpectedGateRejection(e)).toBe(false);
-    expect(gateRejectionMessage(e, 'android')).toBeNull();
+    expect(gateRejectionMessage(e)).toBeNull();
     expect(classifyTranscriptionFailure(e, isExpectedGateRejection(e))).toBe('terminal');
     expect(shouldDiscardUploadedAudio(e)).toBe(true);
   });

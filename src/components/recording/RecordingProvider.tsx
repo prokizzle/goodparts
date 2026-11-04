@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Modal, Platform } from 'react-native';
+import { Modal } from 'react-native';
 import { useRecordingFlow } from '../../hooks/useRecordingFlow';
 import { useJournalStore } from '../../store/journalStore';
 import { resumeTranscriptionForSession } from '../../services/recording';
@@ -593,7 +593,6 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
       // the limit — a rejected take lands on a failed card with its WAV retained.
       if (
         shouldBlockRecordingForTrial({
-          os: Platform.OS,
           rcReady,
           rcError,
           productsUnavailable,
@@ -670,7 +669,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     takeInFlight,
     adoptedStartPending,
   });
-  const trialMoment = trialMomentOf({ os: Platform.OS, trialEntriesUsed, subscribed, paywallOn });
+  const trialMoment = trialMomentOf({ trialEntriesUsed, subscribed, paywallOn });
   const value = useMemo(
     () => ({
       recording,
@@ -727,7 +726,6 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
                   openQuestion: revealQuestion,
                   // Edges are fetched per screen and held nowhere, and the reveal makes no network call.
                   hasVisibleSystemEdge: false,
-                  os: Platform.OS,
                   trialEntriesUsed,
                   subscribed,
                   paywallOn,

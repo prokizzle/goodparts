@@ -2,28 +2,30 @@
 
 ## What
 
-GoodParts is free to try and paid after that. The free period is the store's 3-day trial on
-the Annual plan: the App Store's on iPhone (goodparts-7sf) and Google Play's on Android
-(goodparts-91h) ([decision 042](../decisions/042-ios-store-trial-replaces-free-entries.md) and
-its Android amendment). The five free entries that preceded it live on only as the server's
-backstop limit.
+GoodParts is free to try and paid after that. Every user gets five free entries, on iPhone and
+on Android; then the upgrade screen offers the store's 3-day trial on the Annual plan: the App
+Store's on iPhone (goodparts-7sf) and Google Play's on Android (goodparts-91h)
+([decision 042](../decisions/042-ios-store-trial-replaces-free-entries.md) and its amendments).
+From 2026-10-30 to 2026-11-04 the trial replaced the free entries and the upgrade screen opened on
+the first record tap; almost no new user got past it, so the entries came back (goodparts-npww).
 
-**The store trial.** Recording needs GoodParts Pro, and a store trial counts. A user without it
-sees the upgrade screen on their first record tap. When the store offers this account the free
+**The free entries.** A user without GoodParts Pro records five entries. With one left, and once
+they are used, home and the entry page show the approved free-entry notices, and the upgrade
+screen names the parts those entries found. The record tap after the fifth entry opens it.
+
+**The store trial.** A store trial counts as GoodParts Pro. When the store offers this account the free
 3-day period on Annual, the screen says so: its subheadline, a line under the Annual price, a
 "Start free trial" button on Annual, and billing terms that name the trial's length, plan, price
 after it, renewal and where to cancel, in the words of that store. When the store does not, or
 cannot say, the screen is the same as without a trial. On iPhone the store is asked whether this
 Apple ID is eligible; on Android, Google Play hands the app only the offers this account can
-have, and the trial shows when the option the purchase will buy starts with it. The free-entry
-count, its two notices and the parts reveal describe a count neither platform has any more; the
-code remains for a platform without a store.
+have, and the trial shows when the option the purchase will buy starts with it.
 
-**The gate.** Tapping record without GoodParts Pro does not start a take — the upgrade screen
+**The gate.** Tapping record without GoodParts Pro, the five free entries used, does not start a take — the upgrade screen
 appears instead. The check runs *before* the microphone opens, so a blocked user never records
 audio that will be refused. If the check fails open (RevenueCat unsettled or failed, catalog
 unavailable, entitlement not yet read, paywall switch off) and the server refuses the entry for
-having no trial left, the upgrade screen appears at that point instead. The gate is checked
+having no free entries left, the upgrade screen appears at that point instead. The gate is checked
 ahead of any other recording prompt, so a blocked user always sees the upgrade screen rather
 than some other dialog.
 
@@ -97,20 +99,21 @@ credible if the paid tier works.
 
 ## Acceptance Criteria
 
-- On iPhone and on Android, a user with no subscription sees the upgrade screen on their first
-  record tap, whatever their entry count, and no recording starts.
+- On iPhone and on Android, a user with no subscription records five entries, then sees the
+  upgrade screen on the next record tap, and no recording starts.
 - On iPhone, the trial's words show only when the annual product carries one free 3-day intro
   period and the store says this Apple ID is eligible; otherwise the screen reads as without a
   trial.
 - On Android, the trial's words show only when the option Google Play will sell for Annual
   starts with one free 3-day phase; otherwise the screen reads as without a trial. The billing
   terms then name Google Play, not a 24-hour rule.
-- Neither platform shows the free-entry notices or the parts reveal.
+- Both platforms show the "one free entry left" notice, the "last free entry" notice and the
+  parts reveal on the upgrade screen.
 - A subscriber is never blocked by the entry count, whatever that count is.
 - While the `paywall` kill switch is off, no account is blocked by the entry count, and a
-  submission is not refused for having no trial left.
+  submission is not refused for having no free entries left.
 - If the entry count check passes locally but the submission is refused for having no
-  trial left, the upgrade screen is shown.
+  free entries left, the upgrade screen is shown.
 - The upgrade screen offers monthly and annual purchase options with local prices.
 - If a non-renewing product ever appears in an offering, its button never reads
   "Subscribe".

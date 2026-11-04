@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import type { TranscriptionCallbacks } from '../../../services/recording';
 import { fromPostgrestError } from '../../../utils/errors';
-import { PURCHASE_UNCONFIRMED_MESSAGE, STORE_TRIAL_SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
+import { PURCHASE_UNCONFIRMED_MESSAGE, SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
 import { PURCHASE_SYNC_RETRY_DELAYS_MS, PurchaseUnconfirmedError } from '../../../services/purchaseSyncAdmission';
 import { queueRuntime } from '../../../services/transcriptionQueueRuntime';
 import { initialQueueState } from '../../../services/transcriptionQueue';
@@ -394,7 +394,7 @@ describe.each<Path>(['short', 'long'])('a %s take refused with trial_exhausted',
     expect(mockRefreshEntitlement).toHaveBeenCalledTimes(1);
     expect(admit).toHaveBeenCalledTimes(1);
     expect(paywallShown()).toBe(true);
-    expect(mockStore.failPendingTranscription).toHaveBeenCalledWith('1', STORE_TRIAL_SAVE_GATE_MESSAGE);
+    expect(mockStore.failPendingTranscription).toHaveBeenCalledWith('1', SAVE_GATE_MESSAGE);
     expect(mockCapture).not.toHaveBeenCalled();
     await advance(TOTAL_WAIT_MS);
     expect(admit).toHaveBeenCalledTimes(1);
@@ -473,7 +473,7 @@ describe.each<Path>(['short', 'long'])('a %s take refused with trial_exhausted',
 
     expect(admit).toHaveBeenCalledTimes(1);
     expect(paywallShown()).toBe(true);
-    expect(mockStore.failPendingTranscription).toHaveBeenCalledWith('1', STORE_TRIAL_SAVE_GATE_MESSAGE);
+    expect(mockStore.failPendingTranscription).toHaveBeenCalledWith('1', SAVE_GATE_MESSAGE);
     // The refusal proves no entry references the object, so the long take's upload goes. The WAV
     // and the record stay for Retry after subscribing.
     if (path === 'long') expect(mockDeleteEntryAudio).toHaveBeenCalledWith(OBJECT_PATH);

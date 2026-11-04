@@ -247,13 +247,12 @@ it('opens the paywall with the source that opened it', async () => {
   expect(screen.getByText('paywall:trial_gate')).toBeTruthy();
 });
 
-// The reveal and the trial notices are the five-free-entries model, which since goodparts-91h
-// only a platform without a store runs (goodparts-7sf, decision 042). The suite runs as iOS,
-// where neither appears; these run as web to keep the reveal path covered.
-describe('on a platform without a store', () => {
+// The reveal and the trial notices are the five-free-entries model, which iOS and Android run again
+// since goodparts-npww (decision 042 amended): the paywall opens after the fifth entry.
+describe.each(['ios', 'android'])('on %s, after the five free entries', (os) => {
   const realOS = Platform.OS;
   beforeEach(() => {
-    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'web' });
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
   });
   // The press targets are found case-insensitively, as the Android run of this block once needed.
   afterEach(() => {
@@ -299,60 +298,16 @@ describe('on a platform without a store', () => {
   });
 });
 
-// goodparts-91h: Android runs the store-trial model too, exactly as iOS does.
-describe('on Android (goodparts-91h)', () => {
-  const realOS = Platform.OS;
-  beforeEach(() => {
-    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
-  });
-  afterEach(() => {
-    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => realOS });
-  });
-
-  it('opens the paywall with no reveal, whatever parts the store holds', async () => {
-    mockTrialBlocked = true;
-    mockStore.parts = [{ name: 'The Planner' }];
-    await render(<RecordingProvider><Controls /></RecordingProvider>);
-
-    await fireEvent.press(screen.getByText(/speak freely/i));
-    expect(screen.getByText('paywall:trial_gate')).toBeTruthy();
-    expect(screen.queryByText(/reveal:/)).toBeNull();
-  });
-
-  it.each([4, 5])('gives the trial notices no moment at %s free entries used', async (used) => {
-    mockStore.trialEntriesUsed = used;
-    await render(<RecordingProvider><Controls /></RecordingProvider>);
-    expect(screen.getByText('moment:none')).toBeTruthy();
-  });
-});
-
-describe('on iOS (goodparts-7sf)', () => {
-  it('opens the paywall with no reveal, whatever parts the store holds', async () => {
-    mockTrialBlocked = true;
-    mockStore.parts = [{ name: 'The Planner' }];
-    await render(<RecordingProvider><Controls /></RecordingProvider>);
-
-    await fireEvent.press(screen.getByText('Speak freely'));
-    expect(screen.getByText('paywall:trial_gate')).toBeTruthy();
-    expect(screen.queryByText(/reveal:/)).toBeNull();
-  });
-
-  it.each([
-    ['holds', {}, true],
-    ['has not read', null, false],
-  ])("tells the gate whether RevenueCat %s this account's entitlement", async (_label, info, known) => {
-    mockCustomerInfo = info;
-    await render(<RecordingProvider><Controls /></RecordingProvider>);
-    await fireEvent.press(screen.getByText('Speak freely'));
-    expect(mockGateInputs?.entitlementKnown).toBe(known);
-    mockCustomerInfo = {};
-  });
-
-  it.each([4, 5])('gives the trial notices no moment at %s free entries used', async (used) => {
-    mockStore.trialEntriesUsed = used;
-    await render(<RecordingProvider><Controls /></RecordingProvider>);
-    expect(screen.getByText('moment:none')).toBeTruthy();
-  });
+// The gate fails open while RevenueCat has not read this account's entitlement (goodparts-7sf).
+it.each([
+  ['holds', {}, true],
+  ['has not read', null, false],
+])("tells the gate whether RevenueCat %s this account's entitlement", async (_label, info, known) => {
+  mockCustomerInfo = info;
+  await render(<RecordingProvider><Controls /></RecordingProvider>);
+  await fireEvent.press(screen.getByText('Speak freely'));
+  expect(mockGateInputs?.entitlementKnown).toBe(known);
+  mockCustomerInfo = {};
 });
 
 it('hands no reveal to the upgrade button, whatever the store holds', async () => {

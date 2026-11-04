@@ -12,7 +12,7 @@
  * from (services/onboardingProfile.ts), not a part the user has met; once the pipeline names a
  * part it is in the store like every other.
  */
-import { TRIAL_LIMIT, usesStoreTrial } from '../data/trial';
+import { TRIAL_LIMIT } from '../data/trial';
 
 /** At most this many part names, so the reveal stays a line, not a list. */
 export const TRIAL_REVEAL_MAX_PARTS = 3;
@@ -28,8 +28,6 @@ export const STAYS_READABLE_AFTER_TRIAL = true;
 export type TrialMoment = 'one_left' | 'exhausted' | 'none';
 
 export interface TrialMomentInputs {
-  /** `Platform.OS`. iOS has no free entries (goodparts-7sf), so no moment and no reveal there. */
-  readonly os: string;
   /** Null when the server count has not been read for this account (GOO-547). */
   readonly trialEntriesUsed: number | null;
   readonly subscribed: boolean;
@@ -68,8 +66,8 @@ export type TrialReveal =
  * (`shouldBlockRecordingForTrial`): `one_left` with one free entry to go, `exhausted` at the limit.
  * An unread count is `none`, failing open like the gate.
  */
-export function trialMoment({ os, trialEntriesUsed, subscribed, paywallOn }: TrialMomentInputs): TrialMoment {
-  if (usesStoreTrial(os) || !paywallOn || subscribed || trialEntriesUsed === null) return 'none';
+export function trialMoment({ trialEntriesUsed, subscribed, paywallOn }: TrialMomentInputs): TrialMoment {
+  if (!paywallOn || subscribed || trialEntriesUsed === null) return 'none';
   if (trialEntriesUsed >= TRIAL_LIMIT) return 'exhausted';
   return trialEntriesUsed === TRIAL_LIMIT - 1 ? 'one_left' : 'none';
 }
@@ -100,9 +98,7 @@ function revealedPartNames(parts: readonly RevealPart[]): string[] {
 export function trialReveal(inputs: TrialRevealInputs): TrialReveal {
   const moment = trialMoment(inputs);
   const partNames = revealedPartNames(inputs.parts);
-  // A store platform shows no reveal (goodparts-7sf, goodparts-91h): its paywall opens on the first
-  // take, before any parts.
-  if (usesStoreTrial(inputs.os) || partNames.length === 0) return { kind: 'generic', trialMoment: moment };
+  if (partNames.length === 0) return { kind: 'generic', trialMoment: moment };
   const question = inputs.openQuestion?.trim() ?? '';
   return {
     kind: 'eligible',

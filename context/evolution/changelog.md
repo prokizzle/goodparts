@@ -1,3 +1,18 @@
+## 2026-11-04 — Five free entries before the paywall, on iPhone and Android (goodparts-npww)
+
+- A new user records five entries again before the paywall, on both platforms. The paywall that
+  follows still offers the store's 3-day trial on Annual where the store allows it. From
+  goodparts-7sf (iOS) and goodparts-91h (Android) the trial had replaced the entries and the
+  paywall opened on the first record tap; a funnel trace found 2 of 58 signups ever saved an
+  entry, and none subscribed.
+- `usesStoreTrial` is gone, with the `os` argument it took through the gate, the trial moment, the
+  reveal and the gate-rejection copy. The "one free entry left" and "last free entry" notices, the
+  parts reveal and `SAVE_GATE_MESSAGE` are back on both platforms, typed letters included;
+  `STORE_TRIAL_SAVE_GATE_MESSAGE` and `LETTER_COPY.failedStoreTrialGate` are retired. No new
+  strings. An unread entitlement still fails open, now everywhere.
+- The server limit was 5 throughout: no migration. Decision 042 has its third amendment.
+  `src/` only; fingerprints unchanged.
+
 ## 2026-11-03 — Motion regressions from #1378 fixed forward (goodparts-gdq)
 
 - The take just stopped now enters on a device. `useReduceMotionLive` started at null on every

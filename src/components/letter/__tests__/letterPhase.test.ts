@@ -1,5 +1,4 @@
-import { Platform } from 'react-native';
-import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE, STORE_TRIAL_SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
+import { DAILY_LIMIT_MESSAGE, SAVE_GATE_MESSAGE } from '../../../services/recordingFlowMessages';
 import { SESSION_MISMATCH } from '../../../supabase/expectedCaller';
 import { LETTER_COPY } from '../letterCopy';
 import { EMPTY_LETTER_DRAFT, type LetterDraft } from '../letterDraft';
@@ -47,34 +46,14 @@ describe('letterSaveFailure', () => {
     expect(letterSaveFailure({ message: SESSION_MISMATCH }, true).refusal).toBe('account_changed');
   });
 
-  // goodparts-7sf: a typed letter has no recording, so iOS never borrows the entry line's "Your
-  // recording is safe".
-  it('gives a typed letter its own iOS line for the subscription refusal', () => {
-    expect(LETTER_COPY.failedStoreTrialGate).toBe(
-      'Saving this letter needs GoodParts Pro. Your words are still here: subscribe, then tap Try again.',
-    );
-    const failure = letterSaveFailure(pgError('trial_exhausted'), true);
-    expect(failure).toEqual({ refusal: 'gate', message: LETTER_COPY.failedStoreTrialGate });
-    expect(failure.message).not.toBe(STORE_TRIAL_SAVE_GATE_MESSAGE);
-    expect(failure.message).not.toMatch(/recording/i);
+  // goodparts-npww: the five free entries are back on every platform, so a typed letter past them
+  // gets the journal's free-entries line, as before goodparts-7sf.
+  it('uses the journal’s free-entries line when the free entries are used up', () => {
+    expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: SAVE_GATE_MESSAGE });
   });
 
   it('uses the journal’s own line for the daily limit', () => {
     expect(letterSaveFailure(pgError('daily_quota_exceeded'), true)).toEqual({ refusal: 'gate', message: DAILY_LIMIT_MESSAGE });
-  });
-
-  // goodparts-7sf: the suite runs as iOS. Android gives the same store-trial line since goodparts-91h;
-  // only a platform without a store keeps the free-entries line.
-  it('keeps the free-entries line on a platform without a store, and the store-trial line on Android', () => {
-    const realOS = Platform.OS;
-    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
-    try {
-      expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: LETTER_COPY.failedStoreTrialGate });
-      Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'web' });
-      expect(letterSaveFailure(pgError('trial_exhausted'), true)).toEqual({ refusal: 'gate', message: SAVE_GATE_MESSAGE });
-    } finally {
-      Object.defineProperty(Platform, 'OS', { configurable: true, get: () => realOS });
-    }
   });
 
   it('reads too few words and a refused addressee', () => {
