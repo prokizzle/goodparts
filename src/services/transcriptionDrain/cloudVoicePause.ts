@@ -9,6 +9,7 @@ import {
 import { queueRuntime } from '../transcriptionQueueRuntime';
 import { defer as deferJob, type TranscriptionJob } from '../transcriptionQueue';
 import type { Transcriber } from '../transcription/types';
+import { runsOnTestLab } from '../testLab';
 import { notifyPaused } from './notifications';
 import { drainTranscriptions } from './drainLoop';
 import type { DrainIteration } from './types';
@@ -49,6 +50,23 @@ export function holdForCloudVoicePause(job: TranscriptionJob): DrainIteration {
 }
 
 /**
+ * goodparts-p71g: a Firebase Test Lab device (Play's pre-launch report) never sends a take to
+ * cloud transcription. The take is held as a paused one is, so it stays on the device with its
+ * WAV, but no switch will release it: Test Lab stays Test Lab for the whole run.
+ */
+function holdOnTestLab(job: TranscriptionJob): DrainIteration {
+  Sentry.addBreadcrumb({
+    category: 'transcription',
+    level: 'info',
+    message: 'take held: Test Lab device',
+    data: { jobId: job.jobId },
+  });
+  notifyPaused(job.jobId, job.uid);
+  queueRuntime.queueState = deferJob(queueRuntime.queueState, job.jobId);
+  return 'break';
+}
+
+/**
  * Before cloudOfflineGate: a cloud take does not go out while the switch is off. Waits for the
  * stored switches first, so a cold launch's drain asks what the device last read rather than the
  * fail-safe default, which holds cloud voice off until anything is read.
@@ -58,6 +76,7 @@ export async function cloudVoicePausedGate(
   transcriber: Transcriber,
 ): Promise<DrainIteration | 'proceed'> {
   if (transcriber.id !== 'cloudAssemblyAI') return 'proceed';
+  if (runsOnTestLab()) return holdOnTestLab(job);
   await hydrateKillSwitches();
   if (isFeatureOn('cloud_voice')) return 'proceed';
   return holdForCloudVoicePause(job);

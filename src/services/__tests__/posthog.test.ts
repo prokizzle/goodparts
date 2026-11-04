@@ -27,6 +27,8 @@ jest.mock('../analyticsIdentity', () => ({
   resolveAnalyticsId: (uid: string) => mockResolveAnalyticsId(uid),
   clearAnalyticsIdentityCache: () => mockClearAnalyticsIdentityCache(),
 }));
+const mockTestLab = jest.fn(() => false);
+jest.mock('../testLab', () => ({ runsOnTestLab: () => mockTestLab() }));
 const testApiKey = 'test';
 const HOST = 'https://us.i.posthog.com';
 
@@ -120,6 +122,25 @@ describe('configurePostHog', () => {
     expect(configurePostHog()).toBe(true);
     applyAnalyticsConsent('granted');
     expect(mockPostHog).toHaveBeenCalledWith('phc_env_key', expect.objectContaining({ host: 'https://eu.i.posthog.com' }));
+  });
+});
+
+// goodparts-p71g: Play's pre-launch robots on Firebase Test Lab are not people.
+describe('on a Test Lab device', () => {
+  afterEach(() => mockTestLab.mockReturnValue(false));
+
+  it('builds no client and captures nothing, even with consent', async () => {
+    mockTestLab.mockReturnValue(true);
+    const { configurePostHog, applyAnalyticsConsent, syncGoodPartsPostHogUser, captureGoodPartsMetric, postHogIdentitySettled } =
+      loadModule();
+    configurePostHog({ apiKey: testApiKey, host: HOST });
+
+    syncGoodPartsPostHogUser('user-1');
+    applyAnalyticsConsent('granted');
+    await postHogIdentitySettled();
+
+    expect(captureGoodPartsMetric('app_opened', { source: 'cold_start' })).toBe(false);
+    expect(mockPostHog).not.toHaveBeenCalled();
   });
 });
 

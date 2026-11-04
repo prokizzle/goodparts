@@ -227,3 +227,11 @@ A person's own screen has **Delete Person**, with the same check. On a database 
 delete, people are left out, and no review is offered when only people would be in it. The words
 were approved by Nick on 2026-10-11; decision 038 has the rules.
 
+### November 2026 no analytics or cloud transcription on Test Lab devices (goodparts-p71g)
+
+Play's pre-launch report runs every new Android build on Firebase Test Lab devices, and its robots
+were recorded as if they were people. On a Test Lab device the app builds no PostHog client, so
+an analytics yes captures nothing, and no take is sent to cloud transcription. A device counts as
+Test Lab when its `firebase.test.lab` system setting reads "true", or when its build matches the
+pre-launch robot GOO-1112 identified. A failed check counts as a person's device, so no person
+loses a feature to it. The rule lives in `src/services/testLabState.ts`.

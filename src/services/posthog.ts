@@ -6,6 +6,7 @@ import { dropPostHogQueues } from './posthogQueues';
 import { isSafePostHogEventName, sanitizePostHogProperties } from './posthogCapture';
 import type { SafePostHogEventName, SafePostHogProperties } from './posthogCapture';
 import { type GoodPartsPostHogEnv, type PostHogBootstrap, resolvePostHogBootstrap } from './posthogConfig';
+import { runsOnTestLab } from './testLab';
 
 interface PostHogCaptureClient extends PostHogIdentityClient {
   capture: (event: string, properties?: SafePostHogProperties) => void;
@@ -66,6 +67,8 @@ function ensureClient(): PostHogCaptureClient | null {
   // A grant that beats RootLayout's configure call still gets its client.
   if (!bootstrap) configurePostHog();
   if (!bootstrap?.enabled) return null;
+  // goodparts-p71g: Play's pre-launch robots are not people, so Test Lab never gets a client.
+  if (runsOnTestLab()) return null;
   client = new PostHog(bootstrap.apiKey, bootstrap.options) as unknown as PostHogCaptureClient;
   return client;
 }

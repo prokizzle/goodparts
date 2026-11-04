@@ -1,3 +1,24 @@
+## 2026-11-04 — No cloud transcription or analytics on Firebase Test Lab devices (goodparts-p71g)
+
+- Play's pre-launch report installs every new Android build on Firebase Test Lab devices, and its
+  crawler records takes. goodparts-47tz found those robots behind most no-entry accounts, with
+  cloud-transcribed takes and PostHog persons that were not people.
+- New local Expo module `modules/test-lab` (Android only) reads the system setting
+  `firebase.test.lab`, which Google documents as Test Lab's marker. The rule lives in the pure
+  `src/services/testLabState.ts`: only the exact value "true" counts, iOS never reads, and a read
+  that throws counts as a person's device. GOO-1112's JS-only `prelaunch_build` signal (the
+  robot's emulated OnePlus 8 Pro) also counts, so binaries older than the module are covered by
+  OTA. Its `emulator` signal does not, because it also matches a developer's own emulator.
+  `src/services/testLab.ts` decides once per launch.
+- On Test Lab, `cloudVoicePausedGate` holds a cloud take before anything is read or sent: the
+  card shows paused, the WAV stays, nothing is failed. No switch releases it. On-device takes
+  are untouched. PostHog's `ensureClient` builds no client, so consent cannot open analytics.
+- The fingerprint does not move (iOS `5a11c0d4…`/226, Android `195fb26a…`/181): the strict
+  preset hashes no local module under `modules/`, audio-focus included. The detection still
+  needs the native module, so it works only from the 1.0.6 store build. An OTA of this JS to an
+  older binary is safe: `requireNativeModule('TestLab')` throws there, and only the build
+  signal decides.
+
 ## 2026-11-04 — Dynamic Type ratchet: type tokens on the most-read screens (goodparts-v7i)
 
 - A ratchet in `src/design-tokens/__tests__/tokenAdoption.test.ts` counts raw `fontSize: <n>`

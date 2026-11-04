@@ -16,6 +16,8 @@ const mockNetwork = jest.fn();
 const mockListen = jest.fn();
 const mockCapture = jest.fn();
 const mockFetchSwitches = jest.fn();
+const mockTestLab = jest.fn(() => false);
+jest.mock('../testLab', () => ({ runsOnTestLab: () => mockTestLab() }));
 jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///docs/',
   getInfoAsync: (...a: unknown[]) => mockInfo(...a),
@@ -95,6 +97,48 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllTimers();
   jest.useRealTimers();
+});
+
+// goodparts-p71g: Play's pre-launch robots on Firebase Test Lab never send a take to the cloud.
+describe('on a Test Lab device', () => {
+  beforeEach(() => {
+    mockTestLab.mockReturnValue(true);
+    switches.applyKillSwitchRead({ kind: 'read', rows: { cloud_voice: true } });
+  });
+  afterEach(() => mockTestLab.mockReturnValue(false));
+
+  it('holds a cloud take with cloud voice on, and never sends it', async () => {
+    queue();
+
+    await run();
+    await run(); // every later drain holds it again
+
+    expect(engine.prepare).not.toHaveBeenCalled();
+    expect(engine.transcribe).not.toHaveBeenCalled();
+    expectHeld();
+  });
+
+  it('keeps holding it when the switch turns on again', async () => {
+    switches.applyKillSwitchRead({ kind: 'read', rows: { cloud_voice: false } });
+    queue();
+    await run();
+
+    switches.applyKillSwitchRead({ kind: 'read', rows: { cloud_voice: true } });
+    await settle();
+
+    expect(engine.transcribe).not.toHaveBeenCalled();
+    expectHeld();
+  });
+
+  it('leaves an on-device take alone', async () => {
+    engine.id = 'whisperOnDevice';
+    queue();
+
+    await run();
+
+    expect(engine.transcribe).toHaveBeenCalledTimes(1);
+    expect(callbacks.onPaused).not.toHaveBeenCalled();
+  });
 });
 
 describe('while cloud voice is off', () => {

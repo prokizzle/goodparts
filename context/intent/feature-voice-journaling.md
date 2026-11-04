@@ -155,6 +155,9 @@ discarded. A background stop produces an entry.
 - While the `cloud_voice` kill switch is off, a cloud take is held with its audio on the
   phone, shown as “Transcription paused”, and completes once the switch is back on. It is
   never failed and never sent to the on-device engine.
+- On a Firebase Test Lab device (Play's pre-launch report), a cloud take is never sent. It is
+  held the same way, paused with its audio on the phone and never failed, but the switch never
+  releases it. On-device takes are unaffected (goodparts-p71g).
 - Killing the app mid-flight does not lose a take that has already been recorded.
 - Retrying a save never produces two journal entries for one recording.
 - The user chooses where transcription happens during onboarding and can change it in
