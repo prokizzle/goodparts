@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking, useWindowDimensions } from 'react-native';
 import { AudioModule } from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { useTheme } from '../../theme/ThemeContext';
@@ -8,6 +8,7 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
 import { stepCopyFor, PERMISSION_ITEMS } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
+import { permCardLayout } from './permCardLayout';
 import {
   appLockState,
   grantState,
@@ -58,6 +59,8 @@ async function requestPermission(index: number): Promise<PermissionState> {
 export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
   const { colors, type } = useTheme();
   const base = makeOnboardingStyles(colors, type);
+  // At AX sizes the control drops under the text instead of overlapping it (goodparts-5kdf).
+  const layout = permCardLayout(useWindowDimensions().fontScale);
   const [states, setStates] = useState<Record<number, PermissionState>>({});
 
   const mark = (i: number, state: PermissionState) => setStates((prev) => ({ ...prev, [i]: state }));
@@ -101,30 +104,33 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
               key={i}
               style={[
                 styles.permCard,
+                layout.card,
                 { backgroundColor: colors.surfaceCard, borderColor: colors.hairline },
                 states[i] === 'granted' && { borderColor: colors.success },
               ]}
             >
-              <View style={[styles.permIcon, { backgroundColor: colors.surface }]}>
-                <GoodPartsIcon name={p.icon} size={20} color={colors.textPrimary} />
-              </View>
-              <View style={styles.text}>
-                <View style={styles.titleRow}>
-                  <Text style={type.headline}>{p.title}</Text>
-                  {p.required && (
-                    <View style={[styles.requiredBadge, { backgroundColor: `${colors.primary}14` }]}>
-                      <Text style={[type.badgeLabel, { color: colors.primary }]}>Required</Text>
-                    </View>
-                  )}
+              <View style={layout.head}>
+                <View style={[styles.permIcon, { backgroundColor: colors.surface }]}>
+                  <GoodPartsIcon name={p.icon} size={20} color={colors.textPrimary} />
                 </View>
-                <Text style={[type.caption, styles.desc, { color: colors.textSecondary }]}>{p.desc}</Text>
-                {feedback ? (
-                  <InlineError
-                    message={feedback.message}
-                    retryLabel={feedback.actionLabel}
-                    onRetry={() => (feedback.action === 'openSettings' ? openSettings(i) : handleAllow(i))}
-                  />
-                ) : null}
+                <View style={styles.text}>
+                  <View style={layout.titleRow}>
+                    <Text style={[type.headline, layout.title]}>{p.title}</Text>
+                    {p.required && (
+                      <View style={[styles.requiredBadge, { backgroundColor: `${colors.primary}14` }]}>
+                        <Text style={[type.badgeLabel, { color: colors.primary }]}>Required</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={[type.caption, styles.desc, { color: colors.textSecondary }]}>{p.desc}</Text>
+                  {feedback ? (
+                    <InlineError
+                      message={feedback.message}
+                      retryLabel={feedback.actionLabel}
+                      onRetry={() => (feedback.action === 'openSettings' ? openSettings(i) : handleAllow(i))}
+                    />
+                  ) : null}
+                </View>
               </View>
               {states[i] === 'granted' ? (
                 // The check glyph is the row's only record of the grant, and VoiceOver
@@ -137,7 +143,7 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
                   <GoodPartsIcon name="check" size={12} color={colors.textOnPrimary} />
                 </View>
               ) : states[i] === 'unavailable' ? (
-                <Text style={[type.caption, styles.unavailableText, { color: colors.textMuted }]}>
+                <Text style={[type.caption, styles.unavailableText, layout.unavailableText, { color: colors.textMuted }]}>
                   {APP_LOCK_UNAVAILABLE_MESSAGE}
                 </Text>
               ) : (
@@ -171,20 +177,16 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
 
 const ICON_TILE = 40;
 const CHECK_SIZE = 26;
-const UNAVAILABLE_MAX_WIDTH = 118;
 
 const styles = StyleSheet.create({
+  // Direction, alignment and gap come from permCardLayout.
   permCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
     padding: Spacing.lg,
     borderRadius: Radius.lg,
     borderWidth: 0.5,
   },
   permIcon: { width: ICON_TILE, height: ICON_TILE, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   desc: { marginTop: Spacing.xs },
   requiredBadge: { paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs, borderRadius: Radius.sm },
   permCheck: { width: CHECK_SIZE, height: CHECK_SIZE, borderRadius: CHECK_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
@@ -197,5 +199,5 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
   },
   enableText: { fontSize: 11 },
-  unavailableText: { fontSize: 11, flexShrink: 1, textAlign: 'right', maxWidth: UNAVAILABLE_MAX_WIDTH },
+  unavailableText: { fontSize: 11 },
 });

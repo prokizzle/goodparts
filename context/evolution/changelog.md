@@ -1,3 +1,15 @@
+## 2026-11-04 — The onboarding permission cards stack at accessibility text sizes (goodparts-5kdf)
+
+- At AX3 on TestFlight 114, each permission card's title and Required badge ran under its
+  Continue pill: the card was a fixed row of icon, text and control, and the title row did not
+  wrap.
+- From the accessibility sizes (`stacksRowValue`, OS font scale 1.6 and up, as settings rows
+  since goodparts-v7i), the card stacks, all left-aligned: the icon, then the text at the card's
+  full width, then the control. Beside the icon, "Notifications" still broke mid-word. The title
+  row wraps there, so the badge takes its own line. The unavailable note loses its width cap.
+- Below the accessibility sizes the layout is unchanged. The decision lives in the pure
+  `src/components/onboarding/permCardLayout.ts`. `src/` only, so it ships by OTA.
+
 ## 2026-11-04 — No cloud transcription or analytics on Firebase Test Lab devices (goodparts-p71g)
 
 - Play's pre-launch report installs every new Android build on Firebase Test Lab devices, and its
