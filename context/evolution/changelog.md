@@ -1,3 +1,20 @@
+## 2026-11-04 — Permission cards: the Required badge wraps at every size, and narrow phones stack (goodparts-5kdf, reopened)
+
+- #1387 stacked the cards only from the accessibility sizes. On TestFlight at a large non-AX
+  size, the Microphone card's Required badge still ran under the Continue pill. The overlap is
+  about width, not only the AX sizes. With the default text on an iPhone 17 the badge already
+  reached into the gap before the pill.
+- The title row now wraps at every size, with the title shrinkable and the text column at
+  `minWidth: 0`. The badge drops to its own line only when it does not fit beside the title.
+- The card also stacks below the AX sizes when the text column beside the pill is narrower than
+  the longest title word ("Notifications"). On an iPhone SE at xxxLarge that word broke
+  mid-word. `stacksPermCard(fontScale, windowWidth)` in `permCardLayout.ts` computes that column
+  from the screen width, the fixed chrome, and the "Continue" label's width. The word and label
+  widths are advance widths from the DMSans Bold font file, scaled by the font scale. The
+  title width also counts the in-app Display text size (`textScale`), which scales the headline.
+  The fixed 11pt pill label is scaled by the OS scale only.
+- `src/` only, so it ships by OTA.
+
 ## 2026-11-04 — The onboarding permission cards stack at accessibility text sizes (goodparts-5kdf)
 
 - At AX3 on TestFlight 114, each permission card's title and Required badge ran under its

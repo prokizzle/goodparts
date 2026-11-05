@@ -8,7 +8,7 @@ import { GoodPartsIcon } from '../GoodPartsIcon';
 import { InlineError } from '../primitives/InlineError';
 import { stepCopyFor, PERMISSION_ITEMS } from './onboardingCopy';
 import { makeOnboardingStyles } from './onboardingStyles';
-import { permCardLayout } from './permCardLayout';
+import { ICON_TILE, permCardLayout } from './permCardLayout';
 import {
   appLockState,
   grantState,
@@ -57,10 +57,11 @@ async function requestPermission(index: number): Promise<PermissionState> {
 }
 
 export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
-  const { colors, type } = useTheme();
+  const { colors, type, textScale } = useTheme();
   const base = makeOnboardingStyles(colors, type);
-  // At AX sizes the control drops under the text instead of overlapping it (goodparts-5kdf).
-  const layout = permCardLayout(useWindowDimensions().fontScale);
+  // When the title cannot fit beside the pill, the control drops under the text (goodparts-5kdf).
+  const { fontScale, width } = useWindowDimensions();
+  const layout = permCardLayout(fontScale, width, textScale);
   const [states, setStates] = useState<Record<number, PermissionState>>({});
 
   const mark = (i: number, state: PermissionState) => setStates((prev) => ({ ...prev, [i]: state }));
@@ -175,7 +176,6 @@ export function OnboardingPermissions({ onNext }: OnboardingPermissionsProps) {
   );
 }
 
-const ICON_TILE = 40;
 const CHECK_SIZE = 26;
 
 const styles = StyleSheet.create({
@@ -186,7 +186,8 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
   },
   permIcon: { width: ICON_TILE, height: ICON_TILE, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
-  text: { flex: 1 },
+  // minWidth 0 lets the column shrink below its content, so the title row wraps instead of overflowing.
+  text: { flex: 1, minWidth: 0 },
   desc: { marginTop: Spacing.xs },
   requiredBadge: { paddingHorizontal: Spacing.sm, paddingVertical: Spacing.xs, borderRadius: Radius.sm },
   permCheck: { width: CHECK_SIZE, height: CHECK_SIZE, borderRadius: CHECK_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
