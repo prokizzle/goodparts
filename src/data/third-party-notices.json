@@ -1,5 +1,5 @@
 {
-  "lockfile": "apps/goodparts/package-lock.json",
+  "lockfile": "package-lock.json",
   "coverage": {
     "packages": 1050,
     "withText": 1036,

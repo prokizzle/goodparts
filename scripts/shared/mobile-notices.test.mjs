@@ -56,14 +56,12 @@ test('an optional-only lock entry fails until notBundled lists it (the EAS runti
 });
 
 // Runs before installs in CI: only the tracked lockfiles and the committed sources are read.
-test('every mobile app lockfile is free of unlisted optional-only entries', async () => {
+test('the app lockfile is free of unlisted optional-only entries', async () => {
   const { readFileSync } = await import('node:fs');
   const { inventory } = await import('./check-licenses.mjs');
   const { notBundled } = JSON.parse(readFileSync(new URL('./mobile-license-sources.json', import.meta.url)));
-  for (const app of ['goodparts', 'becomingone', 'shanks-awareness']) {
-    const label = `apps/${app}/package-lock.json`;
-    const text = readFileSync(new URL(`../${label}`, import.meta.url), 'utf8');
-    const [surface] = inventory([{ label, text }]).lockfiles;
-    assertNoOptionalOnly(surface.packages, new Set(Object.keys(notBundled)), label);
-  }
+  const label = 'package-lock.json';
+  const text = readFileSync(new URL(`../../${label}`, import.meta.url), 'utf8');
+  const [surface] = inventory([{ label, text }]).lockfiles;
+  assertNoOptionalOnly(surface.packages, new Set(Object.keys(notBundled)), label);
 });

@@ -1,4 +1,4 @@
-// node --test apps/goodparts/scripts/play-api.test.mjs
+// node --test scripts/play-api.test.mjs
 // Outside jest's testMatch (__tests__/**/*.test.ts(x)) on purpose; ci.yml runs it with node:test.
 // No test here reaches Google: fetch is stubbed, and the script runs stop at the missing key.
 import { afterEach, test } from 'node:test';

@@ -64,7 +64,7 @@ jobs:
       # would be stamped with a runtime missing the license-notice inputs (76 sources, not 226).
       # Fail before publishing. A direct node call, like verify_config: not an npm script.
       - name: Fingerprint config loads and sources are complete
-        run: node ../../scripts/check-fingerprint.mjs goodparts
+        run: node scripts/shared/check-fingerprint.mjs goodparts
       - name: Typecheck
         run: npx tsc --noEmit
       # test:ci enforces the 100% coverage threshold, so a drop blocks the publish too.
@@ -122,9 +122,9 @@ jobs:
       # because the update shipped; upload_sourcemaps then fails visibly at eas/download_artifact.
       # (@expo/build-tools uploadArtifact; an unmatched path glob only warns.)
       # `path` is resolved from the REPO ROOT (projectTargetDirectory), not this job's working
-      # directory (apps/goodparts, where `eas update` wrote dist), and `working_directory:` is
-      # ignored by upload_artifact. Hence the apps/goodparts/ prefix; bare `dist/...` matched
-      # nothing in the first two runs (GOO-819).
+      # directory, and `working_directory:` is ignored by upload_artifact. In the monorepo that
+      # needed an apps/goodparts/ prefix (GOO-819). The app is now the repo root, where
+      # `eas update` writes dist, so the paths are bare.
       # If publish_update is ever red AFTER the "Publish update" step succeeded, the OTA IS live:
       # do NOT re-run publish_update or the workflow, either one publishes this commit to
       # production again. The only thing lost is this update's source maps.
@@ -136,8 +136,8 @@ jobs:
             name: ota-dist
             ignore_error: true
             path: |
-              apps/goodparts/dist/metadata.json
-              apps/goodparts/dist/_expo/static/js/**/*
+              dist/metadata.json
+              dist/_expo/static/js/**/*
 
   # GOO-819. Uploads each platform's published Hermes bundle and source map to its own Sentry
   # project (decision 010). Nothing depends on this job, so it cannot block or undo a publish;

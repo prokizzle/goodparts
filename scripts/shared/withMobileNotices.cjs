@@ -17,7 +17,7 @@ module.exports = function withMobileNotices(config) {
     for (const phase of Object.values(mod.modResults.hash.project.objects.PBXShellScriptBuildPhase)) {
       if (phase.name === '"Generate licenses with LicensePlist"') {
         const command = JSON.parse(phase.shellScript).replaceAll('--add-version-numbers', '--fail-if-missing-license --suppress-opening-directory --add-version-numbers');
-        phase.shellScript = JSON.stringify(`${command}\n"\${NODE_BINARY:-node}" "\${SRCROOT}/../../../scripts/check-ios-notices.mjs" "\${SRCROOT}"\n`);
+        phase.shellScript = JSON.stringify(`${command}\n"\${NODE_BINARY:-node}" "\${SRCROOT}/../scripts/shared/check-ios-notices.mjs" "\${SRCROOT}"\n`);
       }
     }
     return mod;

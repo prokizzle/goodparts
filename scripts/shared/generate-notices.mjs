@@ -16,12 +16,14 @@
  * store binary ships. Same reason `play-status.mjs` and `play-promote.mjs` are invoked directly.
  * The generated JSON is fingerprint-safe: only config-REFERENCED assets are fingerprint sources,
  * and this lands under `src/`, which contributes nothing. It must be CHECKED IN rather than
- * gitignored, because `apps/goodparts/.gitignore` IS a fingerprint source.
+ * gitignored, because the app's `.gitignore` IS a fingerprint source.
  *
  * USAGE
- *   node scripts/generate-notices.mjs --lockfile apps/goodparts/package-lock.json \
- *     --modules apps/goodparts/node_modules --out apps/goodparts/src/data/third-party-notices.json
- *   node scripts/generate-notices.mjs ... --check   # exit 1 if the checked-in file is stale
+ *   node scripts/shared/generate-notices.mjs --lockfile package-lock.json \
+ *     --modules node_modules --out src/data/third-party-notices.json
+ *   node scripts/shared/generate-notices.mjs ... --check   # exit 1 if the checked-in file is stale
+ *
+ * Paths are resolved from the repo root, two levels above this file.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -344,7 +346,8 @@ function arg(argv, name) {
 }
 
 function main(argv) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(here, '..', '..');
   const lockfile = arg(argv, 'lockfile');
   const modules = arg(argv, 'modules');
   const out = arg(argv, 'out');
@@ -365,18 +368,18 @@ function main(argv) {
   // The recorded Apache-2.0 NOTICE sweep (GOO-642). Its verdicts are per UPSTREAM, because
   // section 4(d) only bites when the upstream Work includes a NOTICE — and that cannot be read
   // off the installed tarball, which usually omits one the repository does publish.
-  const sweep = JSON.parse(readFileSync(path.join(root, 'scripts/apache-notice-sweep.json'), 'utf8'));
+  const sweep = JSON.parse(readFileSync(path.join(here, 'apache-notice-sweep.json'), 'utf8'));
   const overrides = sweep.notices ?? {};
 
   // Licence text swept from upstream for packages that ship none (GOO-644).
-  const licences = JSON.parse(readFileSync(path.join(root, 'scripts/licence-text-sweep.json'), 'utf8')).texts ?? {};
+  const licences = JSON.parse(readFileSync(path.join(here, 'licence-text-sweep.json'), 'utf8')).texts ?? {};
 
   const staleLicences = staleLicenceKeys(surface.packages, licences);
   if (staleLicences.length > 0) {
     process.stderr.write(
       `The licence-text sweep records ${staleLicences.join(', ')}, no longer in the shipped set.\n` +
         'Attribution applies to the version actually distributed, so re-check those upstreams at the\n' +
-        'installed version and update scripts/licence-text-sweep.json.\n',
+        'installed version and update scripts/shared/licence-text-sweep.json.\n',
     );
     process.exit(1);
   }
@@ -386,7 +389,7 @@ function main(argv) {
     process.stderr.write(
       `The NOTICE sweep records ${stale.join(', ')}, which is no longer in the shipped set.\n` +
         'Apache-2.0 4(d) applies to the version actually distributed, so re-check that upstream at the\n' +
-        'installed version and update scripts/apache-notice-sweep.json.\n',
+        'installed version and update scripts/shared/apache-notice-sweep.json.\n',
     );
     process.exit(1);
   }

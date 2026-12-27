@@ -16,8 +16,11 @@
 // package.json changes (both are fingerprint inputs) and no keychain is touched.
 //
 // usage (from the repo root; one build at a time, never alongside an EAS cloud build):
-//   node scripts/eas-build-local-ios.mjs <app> [--profile production] [--identity "<common name or SHA-1>"]
-//                                        [--method app-store|ad-hoc] [-- <extra eas build arguments>]
+//   node scripts/shared/eas-build-local-ios.mjs <app> [--profile production] [--identity "<common name or SHA-1>"]
+//                                               [--method app-store|ad-hoc] [-- <extra eas build arguments>]
+//
+// The build runs in apps/<app> when that folder exists (the monorepo layout) and otherwise at the
+// repo root, where a single-app repository keeps its app (`node scripts/shared/eas-build-local-ios.mjs goodparts`).
 //
 // EAS_CLI names the eas command to run (default `npx --yes eas-cli`, which never prompts to install;
 // `eas` if a global install is preferred).
@@ -34,8 +37,8 @@ export const DEFAULT_IDENTITY = 'iPhone Distribution: Example Team (ABCDE12345)'
 /** Export methods a distribution certificate signs for; a development build does not need this. */
 export const STORE_METHODS = ['app-store', 'ad-hoc'];
 const USAGE =
-  'Usage: node scripts/eas-build-local-ios.mjs <app> [--profile production] [--identity "<common name or SHA-1>"] [--method app-store|ad-hoc] [-- <eas build args>]\n' +
-  '  <app> is a directory name under apps/. --method shapes only the export options plist; it must match what the EAS profile provisions.';
+  'Usage: node scripts/shared/eas-build-local-ios.mjs <app> [--profile production] [--identity "<common name or SHA-1>"] [--method app-store|ad-hoc] [-- <eas build args>]\n' +
+  '  <app> is a directory name under apps/, or the repo root when there is no such folder. --method shapes only the export options plist; it must match what the EAS profile provisions.';
 /** A directory name under apps/, nothing that could leave it. */
 const APP_NAME = /^[a-z0-9-]+$/;
 /** A certificate common name or SHA-1: letters, digits, spaces and a few punctuation marks; no quotes, newlines or shell characters. */
@@ -108,9 +111,10 @@ export function easCommand(env) {
   return { command, prefix };
 }
 
-/** Runs the build in apps/<app> and returns its exit status. */
-export function runLocalBuild(options, { root = resolve(import.meta.dirname, '..'), spawn = spawnSync, env: baseEnv = process.env } = {}) {
-  const appDir = resolve(root, 'apps', options.app);
+/** Runs the build in apps/<app>, or at the root of a single-app repo, and returns its exit status. */
+export function runLocalBuild(options, { root = resolve(import.meta.dirname, '..', '..'), spawn = spawnSync, env: baseEnv = process.env } = {}) {
+  const nested = resolve(root, 'apps', options.app);
+  const appDir = existsSync(nested) ? nested : root;
   if (!existsSync(join(appDir, 'eas.json'))) throw new Error(`${appDir} has no eas.json`);
   const dir = mkdtempSync(join(tmpdir(), 'eas-build-local-ios-'));
   const plistPath = join(dir, 'export-options.plist');

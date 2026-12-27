@@ -462,7 +462,7 @@ describe('upstream licence text overrides', () => {
 });
 
 describe('the CI gate', () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const ci = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
 
   /**
@@ -486,11 +486,11 @@ describe('the CI gate', () => {
   // Every path the gate READS. The repo's own rule is that a filter must cover every file its
   // workflow reads, not just its directory — and this gate reads three things in three places.
   const GATE_INPUTS = [
-    'apps/goodparts/package-lock.json',
-    'apps/goodparts/node_modules',
-    'apps/goodparts/src/data/third-party-notices.json',
-    'scripts/generate-notices.mjs',
-    'scripts/check-licenses.mjs',
+    'package-lock.json',
+    'node_modules',
+    'src/data/third-party-notices.json',
+    'scripts/shared/generate-notices.mjs',
+    'scripts/shared/check-licenses.mjs',
   ];
 
   it('lives in the ci job, not somewhere else in the workflow', () => {

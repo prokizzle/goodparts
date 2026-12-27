@@ -2,11 +2,12 @@
 /**
  * Fails when any npm dependency, in any surface, declares a license outside the allowlist.
  *
- * The repository is proprietary and three of its apps ship as store binaries, so a strong
- * copyleft dependency (GPL, AGPL) bundled into an app would put the whole app under that
- * license. Nothing checked for one. This reads every tracked `package-lock.json` — there is
- * one per surface, because dependencies are deliberately not hoisted — and evaluates the
- * `license` npm recorded for each installed package. No install is needed, so it runs in
+ * The app ships as a store binary, so every bundled dependency's license has to be one the
+ * project has reviewed and can meet in that binary. This check started in the monorepo, where
+ * a strong copyleft dependency (GPL, AGPL) would have changed the license of a proprietary app;
+ * the app is now AGPL-3.0-only, and the allowlist still holds every dependency to a reviewed
+ * license. This reads every tracked `package-lock.json` (the app's and the Biome tool's) and
+ * evaluates the `license` npm recorded for each installed package. No install is needed, so it runs in
  * milliseconds before `npm ci`.
  *
  * A license outside ALLOWED can still be accepted, but only as a reviewed EXCEPTION naming
@@ -23,12 +24,12 @@
  * MIT for a GPL package. That is out of scope on purpose. This guards against copyleft
  * arriving by accident, and a lockfile edit is part of the reviewed diff, just as an edit to
  * ALLOWED, EXCEPTIONS or the CI step would be. A post-install check would not raise that bar,
- * and the `ci` job installs only apps/goodparts, so it would cover one lockfile of nine.
+ * and the `ci` job does not install tools/biome, so it would miss that lockfile.
  *
  * USAGE
- *   node scripts/check-licenses.mjs              # exit 0 = every package allowed or excepted
- *   node scripts/check-licenses.mjs --json       # machine-readable violations and stale exceptions
- *   node scripts/check-licenses.mjs --inventory  # every installed package, per lockfile
+ *   node scripts/shared/check-licenses.mjs              # exit 0 = every package allowed or excepted
+ *   node scripts/shared/check-licenses.mjs --json       # machine-readable violations and stale exceptions
+ *   node scripts/shared/check-licenses.mjs --inventory  # every installed package, per lockfile
  *
  * INVENTORY MODE reports WHAT IS INSTALLED; the default and --json report WHETHER IT IS
  * ALLOWED. They are deliberately separate: --inventory exits 0 even when a package sits
@@ -64,14 +65,8 @@ export const ALLOWED = new Set([
 /** Recorded when a lockfile entry has no `license` field at all. */
 export const NO_LICENSE = 'NONE';
 
-/** Lockfiles of the store-shipped Expo apps. */
-const MOBILE_LOCKFILES = ['apps/becomingone/package-lock.json', 'apps/goodparts/package-lock.json', 'apps/shanks-awareness/package-lock.json'];
-/**
- * Lockfiles of the Next.js web surfaces: goodparts-web (server-rendered) and shanks-web (the
- * static Shanks Awareness Training marketing site). Neither ships to a device; sharp's libvips
- * reaches them only through Next.js image optimisation.
- */
-const WEB_LOCKFILES = ['apps/goodparts-web/package-lock.json', 'apps/shanks-web/package-lock.json'];
+/** The lockfile of the store-shipped Expo app, at the repo root. */
+const MOBILE_LOCKFILES = ['package-lock.json'];
 
 /**
  * Reviewed packages outside ALLOWED. `name` matches the package name; `license` must equal
@@ -83,62 +78,16 @@ export const EXCEPTIONS = [
   {
     name: /^lightningcss(-.+)?$/,
     license: 'MPL-2.0',
-    lockfiles: [
-      ...MOBILE_LOCKFILES,
-      'apps/simplerituals/package-lock.json',
-      'apps/roster/package-lock.json',
-      'backend/worker/package-lock.json',
-      'backend/firebase/functions/package-lock.json',
-    ],
+    lockfiles: MOBILE_LOCKFILES,
     reason:
-      'Build-time CSS compiler pulled in by @expo/metro-config in the Expo apps (including Simple Rituals and the Roster) and by vitest\'s vite (dev only) in the worker and the Firebase functions; not shipped in any bundle or image, and unmodified, so MPL file-level obligations do not arise.',
+      'Build-time CSS compiler pulled in by @expo/metro-config; not shipped in any bundle, and unmodified, so MPL file-level obligations do not arise.',
   },
   {
     name: /^@sentry\/cli(-.+)?$/,
     license: 'FSL-1.1-MIT',
-    lockfiles: [...MOBILE_LOCKFILES, 'apps/simplerituals/package-lock.json', 'apps/roster/package-lock.json'],
-    reason:
-      'Build-time source-map upload tool for @sentry/react-native (the Roster since goodparts-3gt.3). Functional Source License only restricts building a competing product; each release becomes MIT after two years.',
-  },
-  {
-    name: /^sentry$/,
-    license: 'FSL-1.1-Apache-2.0',
-    lockfiles: ['backend/worker/package-lock.json'],
-    reason:
-      'The `sentry` CLI, a hard dependency of @sentry/bundler-plugins, which @sentry/node 11 lists as a runtime dependency (GOO-801). The worker imports only the root `@sentry/node` entry, which never loads the bundler plugins (only the ./vite, ./rollup, ./webpack and ./esbuild subpaths do), and the package has no install script, so it sits unused in the image. Functional Source License only restricts building a competing product; each release becomes Apache-2.0 after two years.',
-  },
-  {
-    name: /^@img\/sharp-libvips-.+$/,
-    license: 'LGPL-3.0-or-later',
-    lockfiles: WEB_LOCKFILES,
-    reason:
-      'libvips, loaded dynamically by sharp under Next.js image optimisation. Runs server-side only and is never distributed, which is what LGPL obligations attach to.',
-  },
-  {
-    name: /^@img\/sharp-win32-.+$/,
-    license: 'Apache-2.0 AND LGPL-3.0-or-later',
-    lockfiles: WEB_LOCKFILES,
-    reason: 'Prebuilt sharp binaries that bundle libvips; same server-side-only reasoning as @img/sharp-libvips-*.',
-  },
-  {
-    name: /^@img\/sharp-wasm32$/,
-    license: 'Apache-2.0 AND LGPL-3.0-or-later AND MIT',
-    lockfiles: WEB_LOCKFILES,
-    reason: 'WebAssembly sharp build that bundles libvips; same server-side-only reasoning as @img/sharp-libvips-*.',
-  },
-  {
-    name: /^exit$/,
-    license: NO_LICENSE,
     lockfiles: MOBILE_LOCKFILES,
     reason:
-      'Jest dependency. It declares MIT through the legacy `licenses` array, which npm does not copy into the lockfile.',
-  },
-  {
-    name: /^limiter$/,
-    license: NO_LICENSE,
-    lockfiles: ['backend/firebase/functions/package-lock.json'],
-    reason:
-      'Transitive dependency of jwks-rsa in the Firebase functions. The registry lists MIT, but this lockfile entry has no license field, so the gate sees NONE.',
+      'Build-time source-map upload tool for @sentry/react-native. Functional Source License only restricts building a competing product; each release becomes MIT after two years.',
   },
 ];
 
@@ -316,7 +265,7 @@ function lockfileEntries(text) {
     .map(([key, entry]) => ({
       name: key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length),
       // The lockfile key, kept verbatim. `name` is ambiguous for a nested install: 157 entries
-      // in apps/goodparts/package-lock.json sit at paths like
+      // in the app's package-lock.json sit at paths like
       // `node_modules/expo/node_modules/@expo/cli`, and resolving those by name alone finds the
       // TOP-LEVEL copy — a different version, whose license text would then be attached to the
       // nested entry, or no directory at all. Only the path locates the right one on disk.
@@ -470,7 +419,7 @@ export function formatViolations(violations) {
     lines.push(`  ${v.lockfile}: ${v.name}@${v.version} — ${v.license}${v.dev ? ' (dev)' : ''}`);
   }
   lines.push(
-    'Replace the dependency, or, after review, add an exception with its reason to EXCEPTIONS in scripts/check-licenses.mjs.',
+    'Replace the dependency, or, after review, add an exception with its reason to EXCEPTIONS in scripts/shared/check-licenses.mjs.',
   );
   return lines.join('\n');
 }
@@ -502,7 +451,7 @@ export function report({ lockfiles, violations, unusedExceptions }, { json = fal
 }
 
 function main(argv) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const lockfiles = trackedLockfiles(root);
   if (lockfiles.length === 0) {
     process.stderr.write('No tracked package-lock.json found; refusing to report a pass over nothing.\n');

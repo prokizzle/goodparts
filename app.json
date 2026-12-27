@@ -12,7 +12,7 @@
     },
     "plugins": [
       "expo-font",
-      "../../scripts/withMobileNotices.cjs",
+      "./scripts/shared/withMobileNotices.cjs",
       "expo-router",
       [
         "expo-notifications",

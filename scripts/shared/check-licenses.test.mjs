@@ -384,7 +384,7 @@ describe('LICENSE_CHOICES', () => {
 });
 
 describe('every compound license in the repository is accounted for', () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
   it('has an election or an exception for each, so a new dual-licensed dependency cannot land unreviewed', () => {
     // The gate this closes: isAllowedExpression accepts `(X OR MIT)` silently on the permissive
@@ -406,20 +406,11 @@ describe('every compound license in the repository is accounted for', () => {
 });
 
 describe('the repository', () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-  it('finds a lockfile for every surface', () => {
+  it('finds the app lockfile and the Biome tool lockfile', () => {
     const labels = trackedLockfiles(root).map((l) => l.label);
-    for (const expected of [
-      'apps/becomingone/package-lock.json',
-      'apps/goodparts-web/package-lock.json',
-      'apps/goodparts/package-lock.json',
-      'apps/shanks-awareness/package-lock.json',
-      'apps/shanks-web/package-lock.json',
-      'apps/simplerituals/package-lock.json',
-      'backend/firebase/functions/package-lock.json',
-      'backend/worker/package-lock.json',
-    ]) {
+    for (const expected of ['package-lock.json', 'tools/biome/package-lock.json']) {
       assert.ok(labels.includes(expected), `missing ${expected}; found ${labels.join(', ')}`);
     }
   });

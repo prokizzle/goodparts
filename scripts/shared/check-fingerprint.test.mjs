@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import { assessFingerprint, checkApp, loadConfigSources, PLATFORMS, parseFloors } from "./check-fingerprint.mjs";
 
 const NOTICES = "bundled-license-notices";
-const GRADLE = "../../scripts/mobile-notices.gradle";
+const GRADLE = "scripts/shared/mobile-notices.gradle";
 
 function fingerprint(count, extra = []) {
   const sources = [...extra, ...Array.from({ length: count - extra.length }, (_, i) => ({ type: "file", filePath: `f${i}` }))];
@@ -113,11 +113,11 @@ describe("the CLI", () => {
   });
 });
 
-describe("scripts/fingerprint-floors.json", () => {
+describe("scripts/shared/fingerprint-floors.json", () => {
   const floors = parseFloors(readFileSync(new URL("./fingerprint-floors.json", import.meta.url), "utf8"));
 
-  it("has a floor for every app with a fingerprint runtime, on both platforms", () => {
-    assert.deepEqual(Object.keys(floors).sort(), ["becomingone", "goodparts", "roster", "shanks-awareness", "simplerituals"]);
+  it("has a floor for this repo's app, on both platforms", () => {
+    assert.deepEqual(Object.keys(floors).sort(), ["goodparts"]);
   });
 
   it("puts every floor below its measurement and GoodParts' above its silent fallback", () => {

@@ -1,4 +1,4 @@
-// node --test apps/goodparts/scripts/ota-sourcemaps.test.mjs
+// node --test scripts/ota-sourcemaps.test.mjs
 // Outside jest's testMatch (__tests__/**/*.test.ts(x)) on purpose; ci.yml runs it with node:test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

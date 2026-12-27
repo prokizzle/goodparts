@@ -1,4 +1,4 @@
-// node --test apps/goodparts/scripts/check-dependency-bump.test.mjs
+// node --test scripts/check-dependency-bump.test.mjs
 // Outside jest's testMatch on purpose. ci.yml runs it in the `deps` job, after the base install
 // that supplies `semver`. Offline: no test reaches npm or git.
 import { test } from 'node:test';

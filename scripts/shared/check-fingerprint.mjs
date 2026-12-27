@@ -12,12 +12,16 @@
 //   1. The config is loaded in a child process first; if it throws, nothing is measured.
 //   2. Every extra source the config declares must appear in the fingerprint.
 //   3. The source count must be at least the app's floor for that platform, recorded in
-//      scripts/fingerprint-floors.json. A missing install shrinks the list too (the autolinking
+//      scripts/shared/fingerprint-floors.json. A missing install shrinks the list too (the autolinking
 //      sourcers swallow their own failures), and so does a config that silently stops loading.
 //
 // usage (from the repo root, after `npm ci` in the app):
-//   node scripts/check-fingerprint.mjs <app> [--platform ios|android]   (default: both)
-//   node scripts/check-fingerprint.mjs <app> --config-only              (step 1 alone)
+//   node scripts/shared/check-fingerprint.mjs <app> [--platform ios|android]   (default: both)
+//   node scripts/shared/check-fingerprint.mjs <app> --config-only              (step 1 alone)
+//
+// <app> picks the floors to hold. The app is measured in apps/<app> when that folder exists (the
+// monorepo layout); an app with a floor and no such folder is measured at the repo root, where a
+// single-app repository keeps it.
 //
 // Not an npm script ON PURPOSE: an app's package.json `scripts` is a fingerprint input.
 import { spawnSync } from "node:child_process";
@@ -25,7 +29,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "..", "..");
 const CONFIG_FILE = "fingerprint.config.cjs";
 export const PLATFORMS = ["ios", "android"];
 
@@ -92,7 +97,9 @@ function generate(appDir, platform, run = spawnSync) {
 
 /** Measure `app` on each platform. Returns {ok, lines}; never exits. */
 export function checkApp(app, { platforms = PLATFORMS, configOnly = false, floors, run = spawnSync, root = ROOT } = {}) {
-  const appDir = join(root, "apps", app);
+  // A name with a floor but no apps/<app> folder is the app at the root of a single-app repo.
+  const nested = join(root, "apps", app);
+  const appDir = existsSync(nested) || !floors?.[app] ? nested : root;
   if (!existsSync(join(appDir, "package.json"))) return { ok: false, lines: [`unknown app: ${app}`] };
   const config = loadConfigSources(appDir, run);
   if (config.error) return { ok: false, lines: [`${app}: ${config.error}`] };
@@ -101,7 +108,7 @@ export function checkApp(app, { platforms = PLATFORMS, configOnly = false, floor
     return { ok: true, lines: [`${app}: ${line}`] };
   }
   const appFloors = floors[app];
-  if (!appFloors) return { ok: false, lines: [`${app}: no floor in scripts/fingerprint-floors.json`] };
+  if (!appFloors) return { ok: false, lines: [`${app}: no floor in scripts/shared/fingerprint-floors.json`] };
   const lines = [];
   let ok = true;
   for (const platform of platforms) {
@@ -120,7 +127,7 @@ function parseArgs(argv) {
   const flag = rest.indexOf("--platform");
   const platform = flag >= 0 ? rest[flag + 1] : null;
   if (!app || app.startsWith("--") || (flag >= 0 && !PLATFORMS.includes(platform))) {
-    throw new Error("usage: node scripts/check-fingerprint.mjs <app> [--platform ios|android] [--config-only]");
+    throw new Error("usage: node scripts/shared/check-fingerprint.mjs <app> [--platform ios|android] [--config-only]");
   }
   return { app, platforms: platform ? [platform] : PLATFORMS, configOnly: rest.includes("--config-only") };
 }
@@ -131,7 +138,7 @@ const invokedPath = process.argv[1] && existsSync(process.argv[1]) ? realpathSyn
 if (invokedPath && invokedPath === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     const { app, platforms, configOnly } = parseArgs(process.argv.slice(2));
-    const floors = parseFloors(readFileSync(join(ROOT, "scripts", "fingerprint-floors.json"), "utf8"));
+    const floors = parseFloors(readFileSync(join(HERE, "fingerprint-floors.json"), "utf8"));
     const { ok, lines } = checkApp(app, { platforms, configOnly, floors });
     for (const line of lines) (ok ? console.log : console.error)(line);
     if (!ok) {
