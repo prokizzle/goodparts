@@ -50,8 +50,7 @@ The synthetic account has the following, all invented:
 - Three people: Sam, Maya and Jordan.
 - Three insights and two open questions.
 
-The names were checked against `scripts/name-denylist.json`. The rows were written sealed, as
-the worker writes them, so the app read everything through the vault exactly as it does in
+The rows were written sealed, as the worker writes them, so the app read everything through the vault exactly as it does in
 production. Any text the app shows is the app's own copy or this synthetic data.
 
 The capture build had no RevenueCat, Sentry or PostHog keys. Sentry source-map upload was turned
