@@ -492,7 +492,7 @@ export default function SettingsTab() {
         ))}
 
         <Text style={[type.caption, styles.footer, { color: colors.textMuted }]}>
-          GoodParts · Version {version} · From Feeling Mindful Labs
+          GoodParts · Version {version} · From Nick Prokesch
         </Text>
       </ScrollView>
 
