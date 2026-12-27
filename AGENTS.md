@@ -29,7 +29,7 @@ Use `eas build --profile development` for a dev client build. **Expo Go is not s
 - Coverage threshold: 100% on `src/**/*.ts` (enforced in CI). **`.tsx` is not collected** — see the testing decision below for why that shapes where logic goes.
 - Run a single test: `npx jest path/to/file.test.ts`
 - TypeScript `strict: true`. Run `npm run typecheck` before committing.
-- CI (`ci` and `deps` in `.github/workflows/ci.yml`, self-hosted Linux pool, Node 22.23.2) reports on every PR. On a PR into `main`, each job's detect step (right after checkout) skips the rest when nothing it reads changed; otherwise a failing typecheck, test run, bundle export, PostgREST embed check or dependency gate blocks merge.
+- CI (`ci` and `deps` in `.github/workflows/ci.yml`, GitHub-hosted `ubuntu-latest`, Node 22.23.2) reports on every PR. On a PR into `main`, each job's detect step (right after checkout) skips the rest when nothing it reads changed; otherwise a failing typecheck, test run, bundle export, PostgREST embed check or dependency gate blocks merge.
 
 ## Testing Instructions
 
@@ -81,7 +81,9 @@ root/
 │   ├── agents/
 │   └── evolution/
 ├── app/                      # expo-router file-based routes
-└── src/                      # components, services, store, hooks, design-tokens
+├── src/                      # components, services, store, hooks, design-tokens
+├── scripts/                  # CI and release helpers; scripts/shared/ is shared with the sibling app repos
+└── tools/biome/              # pinned Biome linter (config in biome.json)
 ```
 
 ## Build and Deploy
