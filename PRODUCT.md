@@ -5,7 +5,7 @@
 This file is the shared product truth for GoodParts: the mobile app here, and the website
 (`apps/goodparts-web`), which references it. Everything here is shipped code, live store state
 or a recorded owner decision (Nick, 2026-10-29); the one fact still marked **(inferred)** waits
-on him.
+on them.
 
 ## Platform
 

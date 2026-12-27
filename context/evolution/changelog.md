@@ -2043,7 +2043,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
 - Opened from an edge, the Visit and the both-sides screen offer "I'm too blended right now",
   which pushes Self-Finding. On the Visit it shows only until a stance is chosen or a note typed.
 - Copy: `SYSTEM_HANDOFF_COPY_REVIEWED` is true after Nick's GOO-711 owner review of the handoff
-  copy on 2026-10-07. The new `SYSTEM_BOTH_SIDES_COPY_REVIEWED` is true after his review of the
+  copy on 2026-10-07. The new `SYSTEM_BOTH_SIDES_COPY_REVIEWED` is true after their review of the
   title, Next, Done and the too-blended label on 2026-10-08. Setting either back to false hides
   what it gates.
 - A Visit opened from an edge does not record the edge yet; that column is GOO-1045. Only `src/`

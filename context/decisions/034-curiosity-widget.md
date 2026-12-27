@@ -22,7 +22,7 @@ store build before users can receive the feature; it cannot ship to existing bin
 ## Amendment: on by default, and a designed widget (GOO-1118, 2026-10-15)
 
 Nick chose on 2026-10-15 to make the widget **on by default**. The decision was relayed by the
-coordinating session that took GOO-1118's options to him. Only a preference that was never set takes
+coordinating session that took GOO-1118's options to them. Only a preference that was never set takes
 the default. The default is never written, so a stored value is always the user's own choice, and
 an explicit off stays off. A preference that cannot be read still fails closed. The rest of this
 decision stands: app lock replaces the question with the locked placeholder, and the snapshot holds

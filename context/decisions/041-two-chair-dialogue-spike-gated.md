@@ -7,7 +7,7 @@ GOO-433 (the density SQL), decisions 017 (Self is not a part) and 018 (analytics
 ## Limits, stated first
 
 - **Production is the solo beta.** Every account in it is Nick's own: orphaned anonymous test
-  accounts, his journal, and two synthetic GOO-1143 seeding accounts. No figure here describes a
+  accounts, their journal, and two synthetic GOO-1143 seeding accounts. No figure here describes a
   user cohort. The verdicts hold for one person's corpus.
 - **Counts only.** All figures come from read-only SQL through the Supabase MCP on 2026-10-24 at
   21:32 UTC. No part name, quote, transcript or row id was read into this record or copied
@@ -77,7 +77,7 @@ GOO-623 lists one stopping gate and two others. None is resolved, and none is a 
    record authorises it. A search of the decision folders on 2026-10-24 found none. GOO-623 says
    not to settle this by generating transcripts and seeing how they read.
 2. **G-BLIND: the reader.** The pass bar needs a blind read by someone other than the corpus
-   owner. Nick would recognise his own parts, and no second reviewer is named.
+   owner. Nick would recognise their own parts, and no second reviewer is named.
 3. **Data handling, and G-PROVIDER: the route.** Running the generator sends Nick's journal
    content (parts, quotes, relationship evidence) to a model and produces transcripts made of it.
    GOO-623 required the ZDR gateway (decisions 005 and 015). That gateway was retired on 2026-10-01

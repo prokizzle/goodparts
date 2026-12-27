@@ -10,7 +10,7 @@ different facts here (GOO-555 and the 2026-10-02 Play managed-publishing inciden
 `backend/worker/aws/deploy.mjs`;
 none was run as a rollback.
 
-Rollback is a production change. Nick decides, in his own session, before any of these runs.
+Rollback is a production change. Nick decides, in their own session, before any of these runs.
 
 | What broke | Fastest safe move | Then |
 |---|---|---|
