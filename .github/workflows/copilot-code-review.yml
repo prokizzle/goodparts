@@ -1,0 +1,27 @@
+# Where Copilot code review runs (GOO-583).
+#
+# Copilot code review is an Actions job. GitHub reads this file, and only its `runs-on`, to pick
+# the runner for review runs. See
+# https://docs.github.com/en/copilot/how-tos/copilot-on-github/set-up-copilot/configure-runners.
+# In the monorepo this repository was split from, the file moved reviews onto self-hosted runners;
+# it now names `ubuntu-latest`, GitHub's hosted default, and is kept so the runner choice stays
+# explicit and in review.
+#
+# The job id must be `copilot-setup-steps`. The trigger is dispatch-only on purpose: this file is
+# configuration for review runs, and a push or pull_request trigger would spend a runner on every
+# PR for nothing. Dispatch it once by hand to check the runner can start it.
+name: Copilot code review runner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

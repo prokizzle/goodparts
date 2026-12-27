@@ -1,0 +1,300 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# Keyed on the PR number, not `github.head_ref`, which is only a branch NAME: two PRs that picked
+# the same branch name (a fork and a dependabot branch, most realistically) would share a group
+# and cancel each other, and a cancelled required check blocks the merge.
+concurrency:
+  group: goodparts-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# Deliberately NOT path-filtered on the trigger. `ci` and `deps` are meant to be required checks,
+# and a required check whose workflow a trigger filter skipped never reports, so the PR would sit
+# unmergeable rather than green. Instead both jobs start on every PR, and each one's first step
+# decides whether anything it reads changed. When nothing did, the remaining steps are skipped
+# and the job reports success in seconds (GOO-583).
+#
+# The detection is a step inside each job rather than a separate job they `need`, on purpose. A
+# job skipped by a job-level `if:` also reports success, but it drags in the `needs` chain's
+# cancellation and dispatch semantics, and every `if:` has to remember to fail closed when the
+# detector fails. A skipped step inside a job that always runs has neither problem.
+#
+# The license gate and the two dependency-free script tests carry no skip condition and run on
+# every PR: they are cheap and need no install.
+#
+# This repository was split out of the GoodParts monorepo. The backend-owned contract copies the
+# app vendors (src/services/*.json, src/data/*.json and the crisis-signal terms) are generated
+# and drift-checked in the goodparts-backend repository, which holds the generator and its
+# inputs, so their checks are not repeated here.
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # The pull_request checkout is a merge commit; the detect step diffs it against its
+          # first parent, which a depth-1 clone does not have.
+          fetch-depth: 2
+
+      # Whether anything this job reads changed (GOO-583). Skipping the steps below still reports
+      # the job, and so the required check, as success; see the header.
+      #
+      # An IGNORE list, not an include list, so it fails toward running: a path nobody listed
+      # runs the suite. What it ignores is only what the app never reads: the Context Mesh
+      # (context/), top-level Markdown and LICENSE, the Biome lint config (biome.yml runs it, not
+      # this job) and the workflow files other than this one. docs/ is NOT ignored: the Jest
+      # suite reads docs/app-store/.
+      #
+      # The diff is the merge commit against its first parent: exactly what this PR adds to the
+      # base it was merged onto. Only a PR into main is ever skipped. A PR stacked on another
+      # branch runs everything, because retargeting it to main later fires only `edited`, which
+      # starts no run. `--no-renames` lists both sides of a move. The list is written to a file
+      # and grepped without a pipe, because under pipefail `git diff | grep -q` can take SIGPIPE
+      # on a large diff and read as "no match". Any event other than a pull request runs
+      # everything, and so does a diff that cannot be computed.
+      - name: Detect app changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" || "$BASE_REF" != "main" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          list="$RUNNER_TEMP/changed-paths.txt"
+          if ! git diff --no-renames --name-only HEAD^1 HEAD > "$list"; then
+            echo "::warning::Could not diff this PR against its base; running the full suite."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ignore='^(context/|\.github/workflows/(lint-workflows|biome|copilot-code-review)\.yml$|biome\.json$|tools/biome/|[^/]+\.md$|LICENSE$)'
+          relevant="$(grep -cvE "$ignore" "$list" || true)"
+          if [[ "$relevant" != "0" ]]; then
+            echo "App inputs changed:"
+            grep -vE "$ignore" "$list" || true
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing this job reads changed; skipping install, typecheck, tests and bundle."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Node is pinned EXACTLY, not to "22", because the bundled npm decides how peer conflicts
+      # resolve. npm 11 silently accepts trees npm 10 rejects, so floating on "22" could turn a
+      # correctly-red dependency PR green without a commit. Bump this deliberately.
+      #
+      # No Actions npm cache, on purpose (GOO-583): `npm ci` took the same time with or without a
+      # hit. `package-manager-cache: false` stops setup-node switching caching back on if a
+      # `packageManager` field ever appears. Re-measure before adding `cache:` back.
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22.23.2"
+          package-manager-cache: false
+
+      # Every tracked lockfile (the app's and tools/biome's): the app ships as a store binary, so
+      # every bundled dependency's license must be one the project has reviewed. Reads lockfiles
+      # only, so it needs no install and runs before `npm ci`.
+      - name: Check dependency licenses
+        run: |
+          node --test scripts/shared/check-licenses.test.mjs
+          node --test scripts/shared/generate-notices.test.mjs scripts/shared/mobile-notices.test.mjs
+          node --test scripts/shared/check-fingerprint.test.mjs
+          node --test scripts/shared/eas-build-local-ios.test.mjs
+          node scripts/shared/check-licenses.mjs
+
+      # GOO-819: the helper publish-production-update.yml runs after every OTA publish to upload
+      # each platform's source map to its own Sentry project. Dependency-free.
+      - name: Test OTA source map upload helper
+        run: node --test scripts/ota-sourcemaps.test.mjs
+
+      # play-status and play-promote take --package (or PLAY_PACKAGE_NAME). Dependency-free and
+      # offline: fetch is stubbed.
+      - name: Test Play API helper
+        run: node --test scripts/play-api.test.mjs
+
+      - name: Install dependencies
+        if: steps.changes.outputs.run != 'false'
+        run: npm ci
+
+      # goodparts-6kx. `expo-updates fingerprint:generate` exits 0 when fingerprint.config.cjs
+      # throws: @expo/fingerprint swallows the error and drops the config, and the hash falls
+      # from 226 to 76 iOS sources with the license notices gone. EAS build and update load the
+      # config the same way. This step loads the config first and holds each platform's
+      # fingerprint to its declared sources and its floor in scripts/shared/fingerprint-floors.json.
+      - name: Fingerprint config loads and sources are complete
+        if: steps.changes.outputs.run != 'false'
+        run: node scripts/shared/check-fingerprint.mjs goodparts
+
+      # The acknowledgements data is generated from the lockfile PLUS the license text each
+      # package ships in `node_modules`, and no lockfile records that text, so this gate runs
+      # after the install. A dependency added, removed or bumped without regenerating leaves the
+      # checked-in file describing a tree that no longer exists (GOO-578). `--check` regenerates
+      # in memory and compares; it writes nothing. None of its inputs is on the detect step's
+      # ignore list, and scripts/shared/generate-notices.test.mjs pins that.
+      - name: Check third-party notices are current
+        if: steps.changes.outputs.run != 'false'
+        run: |
+          node scripts/shared/generate-notices.mjs \
+            --lockfile package-lock.json \
+            --modules node_modules \
+            --out src/data/third-party-notices.json \
+            --check
+
+      - name: Typecheck
+        if: steps.changes.outputs.run != 'false'
+        run: npm run typecheck
+
+      - name: Run tests
+        if: steps.changes.outputs.run != 'false'
+        run: npm run test:ci
+
+      # Metro resolution is not covered by anything above: Jest and tsc resolve modules their own
+      # way, so a module missing from the tree fails neither and first fails at bundle time.
+      # Invoked as a direct `npx` call, NOT an npm script: package.json's `scripts` object is a
+      # runtimeVersion fingerprint input. Both platforms, because the Android bundle has its own
+      # resolution surface (GOO-496).
+      - name: Bundle for iOS and Android (catches Metro resolution failures)
+        if: steps.changes.outputs.run != 'false'
+        run: |
+          npx expo export --platform all --source-maps --output-dir "$RUNNER_TEMP/expo-export"
+          node scripts/shared/mobile-notices.mjs . "$RUNNER_TEMP/expo-export"
+          # GOO-819: each Hermes bundle must register the debug ID its map carries, or OTA
+          # events cannot be symbolicated.
+          node scripts/upload-ota-sourcemaps.mjs check "$RUNNER_TEMP/expo-export"
+
+      # The client and the database ship from different repos, so this repo can merge a query
+      # against a schema that does not exist yet. A fetch against the public anon key with
+      # limit=0: no user data, no rows. Skipped rather than failed when the secrets are absent,
+      # so a fork's CI is not blocked by credentials it cannot have.
+      #
+      # The presence check round-trips through a step output because `secrets` is not a legal
+      # context in a step `if` (a parse error that rejects the whole file). Both secrets, not
+      # just the URL: absent means skip, half-configured is an error in the repository settings.
+      - name: Detect Supabase credentials
+        if: steps.changes.outputs.run != 'false'
+        id: supabase-credentials
+        env:
+          URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -n "$URL" ] && [ -n "$KEY" ]; then
+            echo "present=yes" >> "$GITHUB_OUTPUT"
+          elif [ -z "$URL" ] && [ -z "$KEY" ]; then
+            echo "present=no" >> "$GITHUB_OUTPUT"
+            echo "::notice::EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY are not set; skipping the PostgREST embed check."
+          else
+            echo "::error::Exactly one of EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY is set. The embed check needs both, or neither."
+            exit 1
+          fi
+
+      - name: Check PostgREST embeds resolve against the live schema
+        if: steps.supabase-credentials.outputs.present == 'yes'
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: node scripts/check-postgrest-embeds.mjs
+
+  # Gate for PRs that touch dependencies: Dependabot's or anyone's. A separate job rather than
+  # steps in `ci`, so a dependency bump cannot ride in on a green `ci` alone and so the failure
+  # reads as "dependencies" rather than "tests". It starts on every PR and its detect step skips
+  # the gate when the PR touches none of its inputs.
+  deps:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # The gate compares against the PR's base, so the base commit must be present.
+          fetch-depth: 0
+
+      # An INCLUDE list, unlike `ci`'s, because the gate's inputs are few and known: package.json,
+      # the lockfile and .npmrc, the gate script and its tests, and this workflow (Node pin,
+      # steps). Same diff and fail-toward-running rules as `ci`'s detect step.
+      - name: Detect dependency changes
+        id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$BASE_REF" != "main" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          list="$RUNNER_TEMP/changed-paths.txt"
+          if ! git diff --no-renames --name-only HEAD^1 HEAD > "$list"; then
+            echo "::warning::Could not diff this PR against its base; running the dependency gate."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          inputs='^(package\.json|package-lock\.json|\.npmrc|scripts/check-dependency-bump(\.test)?\.mjs|\.github/workflows/ci\.yml|\.github/(actions|scripts)/.*)$'
+          if [[ "$(grep -cE "$inputs" "$list" || true)" != "0" ]]; then
+            echo "Dependency gate inputs changed:"
+            grep -E "$inputs" "$list" || true
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No dependency gate inputs changed; skipping the gate."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Pinned exactly for the same reason as the `ci` job above: the bundled npm decides peer
+      # resolution, and this job's whole purpose is judging dependency changes.
+      - name: Setup Node.js
+        if: steps.changes.outputs.run != 'false'
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22.23.2"
+          package-manager-cache: false
+
+      # Installs the BASE branch's lockfile, not the PR's, purely to obtain
+      # `node_modules/expo/bundledNativeModules.json` (the base SDK's pins) plus `semver`. A PR
+      # proposing an unresolvable dependency set would otherwise die at `npm ci` before the gate
+      # could explain why. `--ignore-scripts` because nothing here is run, only read.
+      - name: Install the base branch's dependencies (SDK baseline only)
+        if: steps.changes.outputs.run != 'false'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git checkout "$BASE_SHA" -- package.json package-lock.json
+          npm ci --ignore-scripts
+          git checkout HEAD -- package.json package-lock.json
+
+      # The gate's own tests, after the base install because they import `semver` from it.
+      - name: Test the dependency gate
+        if: steps.changes.outputs.run != 'false'
+        run: node --test scripts/check-dependency-bump.test.mjs
+
+      # A direct `node` call, NOT an npm script: package.json's `scripts` is a fingerprint input.
+      # On an `expo` major bump the gate `npm pack`s the new SDK to read its pins, so it needs
+      # the registry like the install above.
+      - name: Check dependency bump against the SDK baseline
+        if: steps.changes.outputs.run != 'false'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-dependency-bump.mjs "$BASE_SHA"
+
+      # Deliberately AFTER the gate, so the readable reason prints before npm's raw error.
+      # `--dry-run` validates package.json against package-lock.json without touching the tree.
+      - name: Check the PR's dependency set resolves
+        if: steps.changes.outputs.run != 'false'
+        run: npm ci --dry-run

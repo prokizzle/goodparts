@@ -1,0 +1,67 @@
+name: Biome
+
+# Lint-only Biome pass over the app's TypeScript and scripts. The config is the root biome.json;
+# the pinned binary lives in its own tools/biome lockfile so a Biome bump never touches the app
+# lockfile or the Expo fingerprint.
+#
+# Path-filtered because it is not a required check. A skipped required check never reports and
+# blocks the merge; a skipped optional one costs nothing. If this is ever made required, drop the
+# filter first (see the header of ci.yml). The filter covers every file this reads: the config,
+# the tool's lockfile, every folder biome.json includes, and this file.
+on:
+  pull_request:
+    paths:
+      - "biome.json"
+      - "tools/biome/**"
+      - "src/**"
+      - "app/**"
+      - "scripts/**"
+      # useIgnoreFile: biome.json skips what .gitignore skips.
+      - "**/.gitignore"
+      - ".github/workflows/biome.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "biome.json"
+      - "tools/biome/**"
+      - "src/**"
+      - "app/**"
+      - "scripts/**"
+      - "**/.gitignore"
+      - ".github/workflows/biome.yml"
+
+concurrency:
+  group: goodparts-biome-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  biome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22.23.2"
+          # No Actions npm cache, on purpose: see the `ci` job's Setup Node.js step in ci.yml.
+          package-manager-cache: false
+
+      - name: Install Biome
+        working-directory: tools/biome
+        run: npm ci
+
+      # Run from the root so Biome finds biome.json and .gitignore there. Warnings are the
+      # ratchet in biome.json and do not fail the job; errors do.
+      - name: Lint
+        run: tools/biome/node_modules/.bin/biome lint --reporter=github --reporter=default
