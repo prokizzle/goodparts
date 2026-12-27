@@ -1,0 +1,77 @@
+{
+  "$schema": "./tools/biome/node_modules/@biomejs/biome/configuration_schema.json",
+  "root": true,
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "src/**",
+      "app/**",
+      "scripts/**",
+      "!**/node_modules",
+      "!**/__tests__/fixtures",
+      "!src/data/third-party-notices.json",
+      "!src/data/entry-stage-keys.ts",
+      "!src/data/unblending-prompts.json",
+      "!src/services/admit-rejection-codes.json",
+      "!src/services/recall-contract.json"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": {
+        "noSvgWithoutTitle": "warn",
+        "useSemanticElements": "warn"
+      },
+      "correctness": {
+        "noComponentHookFactories": "warn",
+        "noReactNativeRawText": "warn",
+        "useExhaustiveDependencies": "warn",
+        "useJsxKeyInIterable": "warn"
+      },
+      "style": {
+        "noNonNullAssertion": "off",
+        "useImportType": "off",
+        "useNodejsImportProtocol": "off",
+        "useTemplate": "off"
+      },
+      "suspicious": {
+        "noArrayIndexKey": "warn",
+        "useIterableCallbackReturn": "warn"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**", "app/**"],
+      "linter": {
+        "domains": {
+          "react": "recommended",
+          "reactNative": "recommended"
+        }
+      }
+    },
+    {
+      "includes": ["**/__tests__/**", "**/*.test.*", "**/test-support/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noThenProperty": "off"
+          }
+        }
+      }
+    }
+  ]
+}
