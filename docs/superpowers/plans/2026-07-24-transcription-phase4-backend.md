@@ -1,4 +1,4 @@
-# Transcription Phase 4 — Backend Implementation Plan (backend)
+# Transcription Phase 4 — Backend Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
 > **TARGET REPO:** `backend` (sibling of `goodparts`). All file paths below are relative to that repo. Spec: `goodparts/docs/superpowers/specs/2026-07-24-transcription-phase4-long-audio-async-design.md`.

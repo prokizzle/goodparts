@@ -4857,7 +4857,7 @@ script gates the production OTA publish and a `REQUIRED` entry would fail it bef
 variable could exist. Promoting that check is the last step, after the Sentry project and the
 variable — see decision 010.
 
-Remaining on GOO-498: `goodparts-android` was created in the `feeling-mindful` Sentry org as part
+Remaining on GOO-498: `goodparts-android` was created in the project's Sentry org as part
 of this work, so the DSN exists. What is still missing is `EXPO_PUBLIC_SENTRY_DSN_ANDROID` in the
 EAS production environment, which is a production-affecting write left to the human. Android
 source maps also still target `goodparts-ios` — the config plugin in `app.json` is not

@@ -28,7 +28,7 @@ Canonical metadata is in [metadata](metadata/); exact reviewer instructions are 
 - Removed “or type” from the entry instruction: this is a voice-journaling app.
 - Set privacy policy to `https://goodparts.ai/privacy` and privacy choices to
   `https://goodparts.ai/consumer-health-privacy`. Both returned HTTP 200; both name AssemblyAI
-  and the privacy contact. The previous feelingmindful.com privacy URL redirects to the
+  and the privacy contact. The previous privacy URL redirects to the
   canonical policy.
 - Replaced the ~488 MB download, on-device-only and live-transcription review instructions
   with cloud processing after Stop, AssemblyAI (EU), and Vercel AI Gateway. Clarified anonymous

@@ -100,7 +100,7 @@ delete is bounded and its own failures are swallowed (Sentry-reported only), so 
 mask the original error or change the retain/retry semantics above. The optimistic entry placeholder (`journalStore.ts`) must accept a
 `transcribing` seed status (it currently hardcodes `received`).
 
-### 5.2 Backend (backend)
+### 5.2 Backend
 
 - **Migration:**
   - Add `'transcribing'` to the `entry_status` enum, ordered before `received`.
