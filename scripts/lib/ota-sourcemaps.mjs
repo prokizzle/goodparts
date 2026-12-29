@@ -19,7 +19,7 @@ import { mkdtempSync, openSync, readSync, closeSync, readdirSync, statSync, exis
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 
-export const SENTRY_ORG = 'feeling-mindful';
+export const SENTRY_ORG = 'prokizzle';
 export const SENTRY_URL = 'https://sentry.io/';
 // Matches app.json (`goodparts-ios`) and plugins/withSentryAndroidProject.js
 // (`goodparts-android`), the projects the store builds upload to and events report to.

@@ -49,8 +49,10 @@ describe('cloud disclosure version', () => {
     // CLOUD_DISCLOSURE_TEXT (title, summary and full text) and 2026-10-07 grants stop counting
     // (decision 003, "Layered consent"). 2026-10-08.2 retitles it "Store and analyse your journal
     // in the cloud?" (GOO-918): summary and full text unchanged, 2026-10-08 grants stop counting.
+    // The privacy request address moved to nick@prokes.ch before any release, so the version
+    // stays 2026-10-08.2.
     const approved = {
-      'c413583a56f042efef3631c3c4b86021e2bb199c7f296fe80f2a88aed7e8d08c': '2026-10-08.2',
+      '61ad00b08308edc354aa6feea82e019d37e26d1757f80a23a2b278c91ba17eff': '2026-10-08.2',
     };
     const disclosureSource = readFileSync(join(__dirname, '..', 'services/cloudDisclosure.ts'));
     const hash = createHash('sha256').update(disclosureSource).digest('hex');

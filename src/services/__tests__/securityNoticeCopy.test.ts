@@ -35,8 +35,8 @@ describe('safeNoticeUrl', () => {
     'https://goodparts.ai',
     'https://goodparts.ai/notice',
     'https://www.goodparts.ai/security/2026-10',
-    'https://feelingmindful.com/notice?ref=app',
-    'https://www.feelingmindful.com/',
+    'https://nick.prokes.ch/notice?ref=app',
+    'https://www.nick.prokes.ch/',
   ])('allows %s', (url) => {
     expect(safeNoticeUrl(url)).toBe(url);
   });

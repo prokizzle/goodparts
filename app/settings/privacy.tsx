@@ -159,13 +159,13 @@ export default function PrivacyScreen() {
           <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="button" onPress={() => router.push('/settings/privacy-request')} style={{ paddingVertical: Spacing.lg }}>
             <Text style={[type.body, { color: colors.primary }]}>Make a privacy request in the app</Text>
           </TouchableOpacity>
-          <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="link" onPress={() => { void Linking.openURL(PRIVACY_REQUEST_URL).catch(() => Alert.alert('Privacy request', 'Email privacy@feelingmindful.com. Do not include journal content or passwords.')); }} style={{ paddingVertical: Spacing.lg }}>
+          <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="link" onPress={() => { void Linking.openURL(PRIVACY_REQUEST_URL).catch(() => Alert.alert('Privacy request', 'Email nick@prokes.ch. Do not include journal content or passwords.')); }} style={{ paddingVertical: Spacing.lg }}>
             <Text style={[type.body, { color: colors.primary }]}>Email a privacy request instead</Text>
           </TouchableOpacity>
           <TouchableOpacity activeOpacity={ActiveOpacity} accessibilityRole="link" onPress={() => { void Linking.openURL(HEALTH_PRIVACY_URL).catch(() => Alert.alert('Consumer health privacy', HEALTH_PRIVACY_URL)); }} style={{ paddingVertical: Spacing.lg }}>
             <Text style={[type.body, { color: colors.primary }]}>Consumer health data privacy policy</Text>
           </TouchableOpacity>
-          <Text selectable style={[type.caption, { color: colors.textSecondary }]}>privacy@feelingmindful.com</Text>
+          <Text selectable style={[type.caption, { color: colors.textSecondary }]}>nick@prokes.ch</Text>
         </View>
       </SettingsCard>
       {/* GOO-901: any account that is not anonymous can hold a ChatGPT grant, an email sign-in

@@ -23,7 +23,7 @@ export function formatExpiry(iso: string | null): string | null {
 // unchanged, which is the right answer on the paywall — that label sits beside a package
 // the user is choosing, so echoing an unfamiliar one is better than inventing a name — and
 // the wrong answer here, where the same passthrough would print a raw store id like
-// com.feelingmindful.goodparts.weekly into a settings row.
+// ch.prokes.goodparts.weekly into a settings row.
 //
 // Narrowed at this call site rather than in packageTypeLabel, which PaywallCTAButton and
 // paywallPlanDisplay also depend on for exactly that passthrough.

@@ -32,8 +32,8 @@
  *
  *   node scripts/play-status.mjs            # human summary
  *   node scripts/play-status.mjs --json     # machine-readable
- *   node scripts/play-status.mjs --package com.feelingmindful.simplerituals
- *   PLAY_PACKAGE_NAME=com.feelingmindful.simplerituals node scripts/play-status.mjs
+ *   node scripts/play-status.mjs --package ch.prokes.simplerituals
+ *   PLAY_PACKAGE_NAME=ch.prokes.simplerituals node scripts/play-status.mjs
  *
  * Exits 0 on a successful read regardless of what it finds; exit 1 means the read itself
  * failed (no key, auth rejected, permission denied, API error). "The beta is stalled" is a

@@ -29,7 +29,7 @@ describe('buildPurchaseFailureContext', () => {
   it('tags an iOS STORE_PROBLEM with the StoreKit error it wraps and the product being bought', () => {
     expect(
       buildPurchaseFailureContext(iosStoreProblem(), 'purchase_package', {
-        productId: 'com.feelingmindful.goodparts.annual',
+        productId: 'ch.prokes.goodparts.annual',
         packageIdentifier: '$rc_annual',
       }),
     ).toEqual({
@@ -46,7 +46,7 @@ describe('buildPurchaseFailureContext', () => {
       extra: {
         underlying_error_message: STOREKIT_TEXT,
         underlying_readable_error_code: null,
-        product_id: 'com.feelingmindful.goodparts.annual',
+        product_id: 'ch.prokes.goodparts.annual',
         package_identifier: '$rc_annual',
       },
     });
@@ -61,7 +61,7 @@ describe('buildPurchaseFailureContext', () => {
       },
     });
     const context = buildPurchaseFailureContext(error, 'purchase_product', {
-      productId: 'com.feelingmindful.goodparts.monthly',
+      productId: 'ch.prokes.goodparts.monthly',
     });
     expect(context.tags).toMatchObject({
       phase: 'purchase',
@@ -75,7 +75,7 @@ describe('buildPurchaseFailureContext', () => {
     expect(context.extra).toEqual({
       underlying_error_message: 'BillingClient is unavailable',
       underlying_readable_error_code: null,
-      product_id: 'com.feelingmindful.goodparts.monthly',
+      product_id: 'ch.prokes.goodparts.monthly',
       package_identifier: null,
     });
   });

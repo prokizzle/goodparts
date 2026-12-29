@@ -42,7 +42,7 @@ export const ANALYTICS_DISCLOSURE_SHA256 = '220f343cb71883297be7bcc8ff6c5213808a
  * that file's whole source to LEGAL_NOTICES_CONSENT_VERSION, which is why the hash lives here.
  * The ledger state below never reads this kind: the Legal notices screen reads my_notice_contact.
  */
-export const LEGAL_NOTICES_DISCLOSURE_SHA256 = '06eb93612ff619513fc8aae29ddfaa4bfd884ea83b7d7068ec6fa514d73b8a95';
+export const LEGAL_NOTICES_DISCLOSURE_SHA256 = '9965815faa3a6f669ec3731846178f4ed836e2467c5bfbf2f97222fb5b98cf1f';
 
 /** The app column every GoodParts grant carries until the JWT has an app claim (GOO-857). */
 export const CONSENT_APP = 'goodparts';

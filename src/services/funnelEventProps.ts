@@ -62,8 +62,8 @@ export function funnelProductId(identifier: string | null | undefined): FunnelPr
 }
 
 const PERIOD_BY_PRODUCT: Readonly<Record<FunnelProductId, FunnelPeriod>> = {
-  'com.feelingmindful.goodparts.annual': 'annual',
-  'com.feelingmindful.goodparts.monthly': 'monthly',
+  'ch.prokes.goodparts.annual': 'annual',
+  'ch.prokes.goodparts.monthly': 'monthly',
   'goodparts_pro.annual': 'annual',
   'goodparts_pro.monthly': 'monthly',
   other: 'other',

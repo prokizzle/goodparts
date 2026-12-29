@@ -16,7 +16,7 @@ count lives in `src/data/trial.ts` (`TRIAL_LIMIT = 5`) and on the server
 (`c_trial_limit := 5`, refusing with `trial_exhausted`).
 
 GoodParts 1.0.4 moves iPhone to the App Store's own free trial: 3 days of Pro on the Annual
-plan, as an introductory offer on `com.feelingmindful.goodparts.annual` (goodparts-x37). Android
+plan, as an introductory offer on `ch.prokes.goodparts.annual` (goodparts-x37). Android
 cannot sell at all until Play's base plans open to new subscribers (goodparts-9yw), so a trial
 there would gate users on something they cannot buy.
 

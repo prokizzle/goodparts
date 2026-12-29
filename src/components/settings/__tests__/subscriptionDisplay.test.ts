@@ -24,7 +24,7 @@ describe('formatSubscription', () => {
     expect(
       formatSubscription({
         isPro: true,
-        productIdentifier: 'com.feelingmindful.goodparts.annual',
+        productIdentifier: 'ch.prokes.goodparts.annual',
         expirationDate: '2026-06-14T10:00:00Z',
       }),
     ).toEqual({ subtitle: 'Annual · Renews Jun 14', badge: 'Active' });
@@ -34,7 +34,7 @@ describe('formatSubscription', () => {
     expect(
       formatSubscription({
         isPro: true,
-        productIdentifier: 'com.feelingmindful.goodparts.lifetime',
+        productIdentifier: 'ch.prokes.goodparts.lifetime',
         expirationDate: null,
       }),
     ).toEqual({ subtitle: 'Lifetime', badge: 'Active' });
@@ -60,7 +60,7 @@ describe('formatSubscription', () => {
     expect(
       formatSubscription({
         isPro: true,
-        productIdentifier: 'com.feelingmindful.goodparts.weekly',
+        productIdentifier: 'ch.prokes.goodparts.weekly',
         expirationDate: '2026-06-14T10:00:00Z',
       }),
     ).toEqual({ subtitle: 'Pro · Renews Jun 14', badge: 'Active' });

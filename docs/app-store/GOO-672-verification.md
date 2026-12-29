@@ -63,8 +63,8 @@ incidental fact a user might mention as a separately collected data type.
 ## Coordination and release boundary
 
 Both GoodParts Premium products still report **READY_TO_SUBMIT**:
-`com.feelingmindful.goodparts.monthly` ($4.99 USD) and
-`com.feelingmindful.goodparts.annual` ($34.99 USD). GOO-574 continues to own their review and
+`ch.prokes.goodparts.monthly` ($4.99 USD) and
+`ch.prokes.goodparts.annual` ($34.99 USD). GOO-574 continues to own their review and
 purchase-readiness work. No subscription, build attachment, review submission or release was
 changed. The version remains REJECTED with build 96; metadata correction is not a resubmission
 or launch approval. GOO-673's separate launch decision remains outstanding.

@@ -12,8 +12,8 @@ export interface StoreProductIds {
 }
 
 export const IOS_PRODUCT_IDS = {
-  annual: 'com.feelingmindful.goodparts.annual',
-  monthly: 'com.feelingmindful.goodparts.monthly',
+  annual: 'ch.prokes.goodparts.annual',
+  monthly: 'ch.prokes.goodparts.monthly',
 } as const satisfies StoreProductIds;
 
 export const ANDROID_PRODUCT_IDS = {

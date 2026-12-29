@@ -34,8 +34,8 @@ const DATA_SENT_TO_POSTHOG = {
   paywall_viewed: { source: ['trial_gate', 'settings', 'upgrade_button'] },
   purchase_started: {
     product_id: [
-      'com.feelingmindful.goodparts.annual',
-      'com.feelingmindful.goodparts.monthly',
+      'ch.prokes.goodparts.annual',
+      'ch.prokes.goodparts.monthly',
       'goodparts_pro.annual',
       'goodparts_pro.monthly',
       'other',
@@ -44,8 +44,8 @@ const DATA_SENT_TO_POSTHOG = {
   },
   purchase_completed: {
     product_id: [
-      'com.feelingmindful.goodparts.annual',
-      'com.feelingmindful.goodparts.monthly',
+      'ch.prokes.goodparts.annual',
+      'ch.prokes.goodparts.monthly',
       'goodparts_pro.annual',
       'goodparts_pro.monthly',
       'other',
@@ -54,8 +54,8 @@ const DATA_SENT_TO_POSTHOG = {
   },
   purchase_restored: {
     product_id: [
-      'com.feelingmindful.goodparts.annual',
-      'com.feelingmindful.goodparts.monthly',
+      'ch.prokes.goodparts.annual',
+      'ch.prokes.goodparts.monthly',
       'goodparts_pro.annual',
       'goodparts_pro.monthly',
       'other',

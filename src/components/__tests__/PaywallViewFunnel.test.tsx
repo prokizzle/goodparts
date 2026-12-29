@@ -48,7 +48,7 @@ jest.mock('../../theme/ThemeContext', () => {
 
 const mockRevenueCat = useRevenueCat as unknown as jest.Mock;
 
-const ANNUAL = 'com.feelingmindful.goodparts.annual';
+const ANNUAL = 'ch.prokes.goodparts.annual';
 const annual = {
   identifier: '$rc_annual',
   packageType: 'ANNUAL',

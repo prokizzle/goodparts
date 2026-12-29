@@ -152,7 +152,7 @@ describe('PrivacyRequestScreen', () => {
 
     await fireEvent.press(await screen.findByRole('link', { name: 'Email the privacy team' }));
 
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Privacy request', expect.stringContaining('privacy@feelingmindful.com')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Privacy request', expect.stringContaining('nick@prokes.ch')));
   });
 
   it('with no server account on the device, never calls the service and offers email', async () => {

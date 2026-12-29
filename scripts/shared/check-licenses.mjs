@@ -241,7 +241,7 @@ export function licenseOf(entry) {
  *
  * That exclusion is deliberate twice over. For the license gate, our own code is not a
  * dependency whose license we are policing. For the inventory that feeds a notices screen it
- * matters more: `@feelingmindful/meditation-audio` and `meditation-popup` appear here as
+ * matters more: `@prokizzle/meditation-audio` and `meditation-popup` appear here as
  * `link: true` entries pointing at `packages/...` and `../becomingone/packages/...`, and
  * they are first-party proprietary modules. Listing them as third-party notices would
  * publish our own code to users under whatever their package.json happens to declare.

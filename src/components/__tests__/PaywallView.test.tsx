@@ -43,7 +43,7 @@ const mockRevenueCat = useRevenueCat as unknown as jest.Mock;
 const mockOpenBrowser = WebBrowser.openBrowserAsync as jest.Mock;
 
 const PRIVACY_URL = 'https://goodparts.ai/privacy';
-const TERMS_URL = 'https://feelingmindful.com/apps/good-parts/terms';
+const TERMS_URL = 'https://nick.prokes.ch';
 
 const monthly = {
   identifier: 'monthly',

@@ -560,7 +560,7 @@
 ## 2026-10-30 — Android asks Play for Play's product ids (goodparts-9yw)
 
 - The paywall's direct-products fallback asked Play for the App Store ids
-  (`com.feelingmindful.goodparts.annual`, `…monthly`), which Play never has. Ids are now per
+  (`ch.prokes.goodparts.annual`, `…monthly`), which Play never has. Ids are now per
   store in `src/revenuecat/productIds.ts`. On Android it asks for `goodparts_pro:annual` and
   `goodparts_pro:monthly`, as RevenueCat's Android app registers them. iOS is unchanged.
 - The purchase funnel reported every Android purchase as `other`, because it dropped the base
@@ -2233,7 +2233,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
 
 - New `src/supabase/appleRevoke.ts`: `appleAuthorizationCode()` opens Apple's sheet with no
   scopes for a fresh authorization code (a cancel is `AuthCancelledError`), and
-  `revokeAppleSignIn()` sends it with `GOODPARTS_APPLE_CLIENT_ID` (`com.feelingmindful.goodparts`)
+  `revokeAppleSignIn()` sends it with `GOODPARTS_APPLE_CLIENT_ID` (`ch.prokes.goodparts`)
   to the `apple-revoke` edge function. Every failure is an `AppleRevokeError`: `mismatch` for a
   403 `apple_account_mismatch` (the code came from another Apple ID), `unavailable` for the rest.
   Sentry gets `apple_revoke_failed` with the reason and HTTP status only; the code is never logged.
@@ -3269,7 +3269,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
   require. Tests: `uid`/`UID` are content and `scrubData` filters them.
 - `scripts/lib/play-api.mjs`: `resolvePackageName()` reads `--package <name>` or
   `--package=<name>`, then `PLAY_PACKAGE_NAME` (blank means unset), then the default
-  `com.feelingmindful.goodparts`, and rejects a malformed name or a valueless `--package`
+  `ch.prokes.goodparts`, and rejects a malformed name or a valueless `--package`
   rather than falling back to GoodParts.
   `callApi` and `withEdit` take `packageName`; a 401/403 hint names the app. `play-status.mjs`
   prints `Reading Play state for <package>` on stderr (so `--json` stays clean) and reports the
@@ -3360,7 +3360,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
   end of its line; completion notes are left to the `note` suffixes; and a fail-closed event keeps
   `debug_meta`, so it still symbolicates.
 
-## 2026-09-30 — Scrubber denylist covers the meditation apps (BOI-25)
+## 2026-09-30 — Scrubber denylist covers the meditation apps
 
 - `src/services/sentryScrub.ts` filters `mood(s)`, `intention(s)` and `dialogue(s)`, and any key
   ending in `reflection(s)`, `note(s)` or `prompts`. BecomingOne now keeps a copy of this scrubber

@@ -30,8 +30,8 @@ jest.mock('react-native-purchases', () => ({
 jest.mock('../config', () => ({
   ENTITLEMENT_ID: 'GoodParts Pro',
   PRODUCT_IDS: {
-    annual: 'com.feelingmindful.goodparts.annual',
-    monthly: 'com.feelingmindful.goodparts.monthly',
+    annual: 'ch.prokes.goodparts.annual',
+    monthly: 'ch.prokes.goodparts.monthly',
   },
   configureRevenueCat: jest.fn(),
   identifyRevenueCatUser: jest.fn(),
@@ -224,7 +224,7 @@ describe('RevenueCatProvider product loading', () => {
         }),
         extra: expect.objectContaining({
           attempts: PRODUCT_RETRY_DELAYS_MS.length + 1,
-          product_ids: ['com.feelingmindful.goodparts.annual', 'com.feelingmindful.goodparts.monthly'],
+          product_ids: ['ch.prokes.goodparts.annual', 'ch.prokes.goodparts.monthly'],
         }),
       }),
     );
@@ -520,7 +520,7 @@ describe('RevenueCatProvider purchase failures', () => {
       },
     },
   });
-  const annual = { identifier: '$rc_annual', product: { identifier: 'com.feelingmindful.goodparts.annual' } };
+  const annual = { identifier: '$rc_annual', product: { identifier: 'ch.prokes.goodparts.annual' } };
 
   beforeEach(() => mockLoad.mockResolvedValue(sellable));
 
@@ -538,7 +538,7 @@ describe('RevenueCatProvider purchase failures', () => {
       }),
       extra: expect.objectContaining({
         underlying_error_message: 'Cannot connect to iTunes Store',
-        product_id: 'com.feelingmindful.goodparts.annual',
+        product_id: 'ch.prokes.goodparts.annual',
         package_identifier: '$rc_annual',
       }),
     });
@@ -547,11 +547,11 @@ describe('RevenueCatProvider purchase failures', () => {
   it('reports a failed product purchase with the product it was buying', async () => {
     mockPurchases.purchaseStoreProduct.mockRejectedValue(storeProblem);
     await mount();
-    const monthly = { identifier: 'com.feelingmindful.goodparts.monthly' };
+    const monthly = { identifier: 'ch.prokes.goodparts.monthly' };
     await expect(current().purchaseProduct(monthly as never)).rejects.toBe(storeProblem);
     expect(Sentry.captureException).toHaveBeenCalledWith(storeProblem, {
       tags: expect.objectContaining({ operation: 'purchase_product', flow: 'purchaseProduct' }),
-      extra: expect.objectContaining({ product_id: 'com.feelingmindful.goodparts.monthly', package_identifier: null }),
+      extra: expect.objectContaining({ product_id: 'ch.prokes.goodparts.monthly', package_identifier: null }),
     });
   });
 
@@ -587,7 +587,7 @@ describe('RevenueCatProvider purchase failures', () => {
 
     await act(async () => {
       await current().purchasePackage(annual as never, reachedPackage);
-      await current().purchaseProduct({ identifier: 'com.feelingmindful.goodparts.monthly' } as never, reachedProduct);
+      await current().purchaseProduct({ identifier: 'ch.prokes.goodparts.monthly' } as never, reachedProduct);
     });
 
     expect(reachedPackage).toHaveBeenCalledTimes(1);

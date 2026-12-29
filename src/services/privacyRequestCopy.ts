@@ -9,7 +9,7 @@ import type { PrivacyRequestKind, PrivacyRequestReceipt, PrivacyRequestSummary }
 import type { Account } from './accountAuth';
 import type { PrivacyRequestBlock } from './privacyRequestScreenState';
 
-export const PRIVACY_EMAIL = 'privacy@feelingmindful.com';
+export const PRIVACY_EMAIL = 'nick@prokes.ch';
 
 export interface PrivacyRequestOption {
   kind: PrivacyRequestKind;

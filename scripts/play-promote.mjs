@@ -26,7 +26,7 @@
  * Usage:
  *   node scripts/play-promote.mjs --track alpha --version-code 16 --confirm
  *   node scripts/play-promote.mjs --track alpha --version-code 16            # dry run
- *   node scripts/play-promote.mjs --package com.feelingmindful.simplerituals --track alpha --version-code 3
+ *   node scripts/play-promote.mjs --package ch.prokes.simplerituals --track alpha --version-code 3
  *
  * `--package` (or PLAY_PACKAGE_NAME) picks the app; it defaults to GoodParts. The package is
  * printed first, so a dry run shows which app a --confirm would change.
