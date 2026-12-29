@@ -343,7 +343,7 @@ export function checkLockfiles(lockfiles, { allowed = ALLOWED, exceptions = EXCE
  * Every installed third-party package, grouped by the lockfile it came from.
  *
  * Grouped rather than flattened because the surfaces ship separately: GoodParts, BecomingOne
- * and Shanks Awareness are three store binaries with three dependency sets, and each one's
+ * and a third app are three store binaries with three dependency sets, and each one's
  * notices screen must list its own. Flattening here would force the caller to re-separate.
  *
  * Ordering is stable and TOTAL, so a regenerated inventory diffs against the last one instead

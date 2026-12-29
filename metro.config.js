@@ -1,4 +1,4 @@
-// Metro config for the GoodParts app (apps/goodparts in the feeling-mindful monorepo).
+// Metro config for the GoodParts app (apps/goodparts in the monorepo).
 //
 // No watchFolders: the app keeps its own node_modules and lockfile (see the root CLAUDE.md), so
 // Metro never needs to crawl the rest of the monorepo. An earlier config set watchFolders to the

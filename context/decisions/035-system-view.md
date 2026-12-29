@@ -27,7 +27,7 @@ Device checks on iOS and Android remain required before release.
 - [Analytics register](018-analytics-register.md)
 - [Backend eligibility decision](../../../../backend/context/decisions/028-system-view-relationship-eligibility.md)
 - [Backend corrections decision](../../../../backend/context/decisions/029-system-relationship-corrections.md)
-- [GOO-954](https://linear.app/feelingmindful/issue/GOO-954)
+- GOO-954
 
 ## Outcomes
 

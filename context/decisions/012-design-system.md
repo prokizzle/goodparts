@@ -35,7 +35,7 @@ sanctioned way a component obtains colours.
   Serif Display for headings and DM Sans for body. The fonts are loaded once in
   `app/_layout.tsx` via `useFonts`.
 - **`spacing.ts`** — `Spacing`, `Radius`, `HitTarget` (44), and `Shadow` presets. These
-  mirror the shared Feeling Mindful design system's CSS custom properties
+  mirror the shared web design system's CSS custom properties
   (`--space-*`, `--radius-*`, `--shadow-*`, `--hit-target`) so the mobile app and the web
   surface stay recognisably the same product. `Shadow.cardWarm` is a forest-ink shadow
   shared by `SurfaceCard` and `PressableSurface` specifically so those two cannot drift.

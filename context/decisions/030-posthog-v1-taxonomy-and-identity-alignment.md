@@ -17,7 +17,7 @@ one allowlisted capture path. That left two unanswered questions for the next ti
    (GOO-770). RevenueCat already keys subscriptions by the app user id, and PostHog has to follow
    the same id through those transitions or the purchase funnel splits in two.
 
-Hermes's metrics naming (`feeling-mindful/hermes-client-expo`, `src/lib/metrics.ts` and the Hermes
+Hermes's metrics naming (`hermes-client-expo`, `src/lib/metrics.ts` and the Hermes
 metrics taxonomy wiki) is the non-binding reference GOO-775 named. GoodParts follows the same
 snake_case event style where it fits, but keeps its own stricter privacy and identity rules.
 

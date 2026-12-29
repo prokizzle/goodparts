@@ -103,7 +103,7 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
   // message may belong to a different app.
   const clauses = dialogMessage.split(/;|\. /);
   const clauseNaming = (app: string) => clauses.find((clause) => clause.includes(app));
-  // GOO-1100: BecomingOne and Shanks are anonymous-only (BOI-42, SAT-139), so a GoodParts account
+  // GOO-1100: BecomingOne is anonymous-only (BOI-42), so a GoodParts account
   // can never be one of theirs. delete_account still clears their tables, but the dialog names
   // only the apps that can share this account.
   const named = accountDeletionScope.apps.filter((app) => app.inGoodPartsDialog !== false);
@@ -135,8 +135,8 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
   });
 
   it('leaves out the apps that keep nothing in the GoodParts account', () => {
-    // BecomingOne and Shanks are anonymous-only; The Roster keeps its journal on the phone (goodparts-uxd).
-    expect(unnamed.map((app) => app.app)).toEqual(['BecomingOne', 'Shanks Awareness Training', 'The Roster']);
+    // BecomingOne is anonymous-only; The Roster keeps its journal on the phone (goodparts-uxd).
+    expect(unnamed.map((app) => app.app)).toEqual(['BecomingOne', 'The Roster']);
     for (const app of unnamed) {
       expect(dialogMessage).not.toContain(app.app);
     }

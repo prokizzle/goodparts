@@ -48,7 +48,7 @@ cannot make that join.
 
 ### 1a. One id per app (GOO-1017, 2026-10-09)
 
-The account is shared by GoodParts, BecomingOne, Shanks and Simple Rituals, and the GOO-850
+The account is shared by GoodParts, BecomingOne, Simple Rituals and another app, and the GOO-850
 decision (2026-10-08) forbids using data across apps. One id per account would join the apps'
 events the day a second app adopted PostHog. So the id is per (account, app):
 

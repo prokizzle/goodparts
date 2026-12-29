@@ -142,11 +142,11 @@ function withAppleStep(message: string): string {
  * when it was saved to this account. Its shipped build keeps its data in Firebase, which the
  * delete never reaches, so the message says data Simple Rituals keeps in its own storage is not
  * affected: promising more than the button does is as misleading as promising less. BecomingOne
- * and Shanks Awareness Training are anonymous-only and keep their practice data on the phone
- * (BOI-42, SAT-139), so a GoodParts account can never be theirs and the message does not name
- * them (GOO-1100; Nick approved the wording on 2026-10-15). The apps, their nouns and that
+ * and the other apps on the shared backend are anonymous-only and keep their practice data on
+ * the phone, so a GoodParts account can never be theirs and the message does not name them
+ * (GOO-1100; Nick approved the wording on 2026-10-15). The apps, their nouns and that
  * qualifier come from backend/supabase/manifests/account-deletion-scope.json (generated into
- * src/data/), where those two are marked inGoodPartsDialog false, and the test fails when an app
+ * src/data/), where those apps are marked inGoodPartsDialog false, and the test fails when an app
  * the dialog should name is missing here. The signed-out message stays with the journal: an
  * anonymous session lives in this app's storage on this device, so no other app can have
  * written under it.

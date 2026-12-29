@@ -416,7 +416,7 @@ A hash produced by a different version than the build used is not a comparison.
 Check the source count before trusting a hash. The autolinking sourcers swallow
 their own failures, so a tree that is not installed yields a near-empty source list
 and a plausible-looking hash rather than an error. This app measures ~189 sources on
-iOS; Shanks measures 109, and 3 when node_modules is missing. A count in single
+iOS; a third app measures 109, and 3 when node_modules is missing. A count in single
 digits means the measurement failed, not that the app has few inputs.
 
 Then compare each hash against the runtimeVersion of the build currently on that

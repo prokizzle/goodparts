@@ -93,7 +93,7 @@ cleanup never replaces the real reason the job failed, and the job still lands i
 the normal failure path with its local WAV retained for Retry.
 
 The gate is honoured on the server side too. The idempotency migration for
-`submit_audio_entry` in the `feeling-mindful-supabase` repo deliberately raises a
+`submit_audio_entry` in the `backend` repo deliberately raises a
 **new, unrecognised** message (`audio_entry_conflict_unresolved`) on its
 unreachable conflict-unresolved branch, rather than reusing one of the three
 pre-insert strings — because reusing one would delete audio that a committed

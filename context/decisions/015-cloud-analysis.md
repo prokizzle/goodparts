@@ -39,13 +39,13 @@ Analysis stays in the cloud. Privacy is bought at the **provider**, not by movin
 on-device.
 
 **The guarantee is `data_collection: "deny"`.** Every `chat()` call in the worker —
-`worker/src/llm.ts` in the separate [`feeling-mindful-supabase`](004-backend-supabase-over-firebase.md)
+`worker/src/llm.ts` in the separate [`backend`](004-backend-supabase-over-firebase.md)
 repository, not this one — sends `provider: { data_collection: "deny" }`, which constrains
 OpenRouter to route only to providers that do not retain or train on prompts. That is the
 mechanism behind *"never trains AI"*, and it is the thing that makes cloud analysis
 defensible rather than merely convenient.
 
-**It now covers embeddings too**, via `feeling-mindful-supabase#103` — a separate repository,
+**It now covers embeddings too**, via `backend#103` — a separate repository,
 so this doc and the change it describes landed independently. `embed()` omitted that field
 while `chat()` set it, and
 `embedStage` (`worker/src/stages/embed.ts`, same repository) puts `cleanedTranscript ?? transcript` — the
@@ -129,7 +129,7 @@ nothing written is used to train AI.
   writes is retained or trained on by a model provider, enforced per request rather than
   promised in copy.
 - `embed()` carries `provider: { data_collection: "deny" }` as of
-  `feeling-mindful-supabase#103`, closing the only path by which a verbatim transcript
+  `backend#103`, closing the only path by which a verbatim transcript
   could have reached a retaining provider. Named rather than asserted, because the change
   is in the other repository: a reader of this file cannot check it here, and a decision
   doc that states a guarantee its own repo cannot evidence is worth exactly as much as the
@@ -259,7 +259,7 @@ GoodParts** — residency in the sense of *operator jurisdiction*, not data-cent
 geography; see "Scope of the claim" below. Every gateway request now sends a provider
 allowlist beside the ZDR flag —
 `only: [fireworks, baseten, togetherai, azure, deepinfra, digitalocean, openai]`
-(`gatewayAllowedProviders`, `worker/src/llm.ts` in `feeling-mindful-supabase`, mirrored
+(`gatewayAllowedProviders`, `worker/src/llm.ts` in `backend`, mirrored
 inline by both edge functions and held element-equal by that repo's
 `gateway-privacy-contract.test.ts`).
 

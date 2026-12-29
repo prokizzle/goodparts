@@ -593,7 +593,7 @@
   uses it, and two new tests (every WAV chunk written before close; every model range appended
   before close) fail on the old code with the Sentry message.
 - Repo-wide grep: these were the only `writeBytes`/`readBytes` calls; the one `File.bytes()`
-  call (journal import) is awaited; no `File.write` calls. BecomingOne (56), Shanks (56) and
+  call (journal import) is awaited; no `File.write` calls. BecomingOne (56), another app (56) and
   Simple Rituals (57) are not on 58.
 - Fingerprint unchanged on both platforms (iOS `c7099a3c…`, Android `bdf17d66…`): `src/` and
   `test-support/` only. Rebuild versus OTA is Nick's call.
@@ -1371,7 +1371,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
 
 - The signed-in dialog's opening is now Nick's approved wording (2026-10-15): it names GoodParts and
   Simple Rituals, and says data Simple Rituals keeps in its own storage is not affected. It no longer
-  names BecomingOne or Shanks Awareness Training, which are anonymous-only (BOI-42, SAT-139) and so
+  names BecomingOne or the other anonymous-only apps on the shared backend, and so
   never share a GoodParts account. Everything from "Backup copies are erased within six months." on
   is unchanged, and so is the signed-out dialog.
 - `src/data/account-deletion-scope.json` is regenerated: both apps are marked `inGoodPartsDialog:
@@ -1475,10 +1475,10 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
 - Decision 039 amends 034. `docs/metrics/README.md` and the onboarding intent follow. OTA-safe:
   fingerprint unchanged.
 
-## 2026-10-13 — Delete and export copy: Shanks keeps practice data on the phone (SAT-135)
+## 2026-10-13 — Delete and export copy: another app keeps practice data on the phone
 
-- The signed-in delete dialog no longer claims Shanks Awareness Training reflections and
-  meditation history go with the account; it says Shanks keeps them only on the phone. The export
+- The signed-in delete dialog no longer claims another app's reflections and meditation
+  history go with the account; it says that app keeps them only on the phone. The export
   list item is now "BecomingOne and Simple Rituals history". `src/` only, so OTA-safe.
 
 ## 2026-10-13 — GoodParts 1.0.2: store build carrying GOO-1077, GOO-1082 and GOO-1080
@@ -1983,10 +1983,10 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
   which Hermes' `Date.parse` refuses, so a valid marker would have read as unknown and the grant
   would have claimed nothing.
 
-## 2026-10-09 — Deletion-scope contract regenerated: Shanks content reviewers (SAT-126)
+## 2026-10-09 — Deletion-scope contract regenerated: content reviewers
 
 - `src/data/account-deletion-scope.json` is regenerated from the backend manifest, which now lists
-  `public.shanks_content_reviewers.user_id` among the account-level rows deleted with the account.
+  another app's content-reviewer table among the account-level rows deleted with the account.
   Generated copy only: the delete dialog and every GoodParts behaviour are unchanged.
 
 ## 2026-10-09 — Entry detail opens any entry, not only the feed's newest page (GOO-1047)
@@ -2851,7 +2851,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
   serialising the store, which held only what the app had loaded. The file now carries every
   entry, part, person, insight, prompt, visit, suggestion and import, the consent and withdrawal
   history, the account's privacy requests and acknowledged security notices, the profile and
-  subscription state, and BecomingOne, Shanks and Simple Rituals history on the account.
+  subscription state, and BecomingOne, Simple Rituals and other apps' history on the account.
   GOO-544 fixed this screen's copy and uid; this closes the completeness gap it left.
 - `src/supabase/accountExportRpc.ts` (pure: parser, error mapping) and `accountExport.ts` (the
   call, with the expected-caller header). A document naming another account is refused as
@@ -3364,7 +3364,7 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
 
 - `src/services/sentryScrub.ts` filters `mood(s)`, `intention(s)` and `dialogue(s)`, and any key
   ending in `reflection(s)`, `note(s)` or `prompts`. BecomingOne now keeps a copy of this scrubber
-  (Shanks Awareness shares it), checked against this one by its parity test, so a key goes here
+  (another app shares it), checked against this one by its parity test, so a key goes here
   first. No GoodParts capture site sends a key the additions catch.
 
 ## 2026-09-30 — A tapped entry push opens the newest result, not a named entry (GOO-866)
@@ -3440,9 +3440,9 @@ questions, ids, and persisted history are unchanged; existing seed-rotation test
 ## 2026-09-30 — The delete dialog names every app the delete erases (GOO-849)
 
 - `delete_account` deletes the auth user and every row saved to it cascades, but the signed-in
-  dialog listed only the GoodParts journal. It now says the Feeling Mindful account and everything
+  dialog listed only the GoodParts journal. It now says the whole account and everything
   saved to it goes: GoodParts entries, parts, people and insights, plus any reflections and
-  meditation history saved to this account in Shanks Awareness Training or BecomingOne and any
+  meditation history saved to this account in BecomingOne or another app and any
   rituals and completion history saved to it in Simple Rituals. It adds that data those apps keep
   in their own storage is not affected, because the shipped BecomingOne and Simple Rituals builds
   sync to Firebase, which the delete never reaches. The signed-in variant says backup copies are
@@ -4401,7 +4401,7 @@ Review follow-up. A recorded letter whose addressee the server refuses is no lon
 
 ## 2026-09-21 — Bundle mobile license notices (GOO-578)
 
-- Added Settings → Open-source licenses to GoodParts, BecomingOne and Shanks, using an offline
+- Added Settings → Open-source licenses to GoodParts, BecomingOne and a third app, using an offline
   native list with npm, CocoaPods/Gradle and font attribution. Preserved Apache NOTICE and
   bundled archive license text; native builds fail on missing license bodies.
 - CI checks emitted iOS/Android source maps against the attribution inventory. Font hashes
@@ -4786,7 +4786,7 @@ fingerprint remains `d4c769f7149a4d8132266cd040aa8f13238d70e3`.
 ## chore: bump @supabase/supabase-js to 2.112.3 with the backend (GOO-471) (2026-08-18)
 
 The app moves `@supabase/supabase-js` from `^2.112.2` to `^2.112.3` in the same change set
-as the worker and the three edge functions in `feeling-mindful-supabase` (#147), so all
+as the worker and the three edge functions in `backend` (#147), so all
 three surfaces that share one Postgres schema and Realtime channel run the same client. The
 lockfile moves only the six `@supabase/*` sub-packages. 2.112.3 carries tracing-only fixes;
 nothing here uses supabase-js tracing. Typecheck, the full Jest suite at 100% coverage, and

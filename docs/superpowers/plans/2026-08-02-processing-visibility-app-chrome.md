@@ -1654,7 +1654,7 @@ git checkout -- coverage/
 
 ## Deferred: Live Activity
 
-Not in scope. It remains genuinely eligible — user-initiated (hitting record), discrete start and end (submit to enriched), not marketing, and minutes rather than the 8h-active/12h-wall-clock cap. Because the pipeline worker is server-side and survives app termination, ActivityKit push-to-start from the Cloud Run worker is the only honest way to say "this continues with the app closed." It costs a widget extension, native config, a new dev-client build, and push-token plumbing into `feeling-mindful-supabase`. Revisit once there is evidence that users leave the app mid-pipeline.
+Not in scope. It remains genuinely eligible — user-initiated (hitting record), discrete start and end (submit to enriched), not marketing, and minutes rather than the 8h-active/12h-wall-clock cap. Because the pipeline worker is server-side and survives app termination, ActivityKit push-to-start from the Cloud Run worker is the only honest way to say "this continues with the app closed." It costs a widget extension, native config, a new dev-client build, and push-token plumbing into `backend`. Revisit once there is evidence that users leave the app mid-pipeline.
 
 ## Self-Review Notes
 

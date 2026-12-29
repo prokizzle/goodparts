@@ -10,7 +10,7 @@ describe('accountExportCopy', () => {
   });
 
   it('lists no other app: a GoodParts export carries GoodParts data only (goodparts-lyu)', () => {
-    expect(ACCOUNT_EXPORT_INCLUDES.join(' ')).not.toMatch(/BecomingOne|Simple Rituals|Shanks/);
+    expect(ACCOUNT_EXPORT_INCLUDES.join(' ')).not.toMatch(/BecomingOne|Simple Rituals/);
   });
 
   it.each([

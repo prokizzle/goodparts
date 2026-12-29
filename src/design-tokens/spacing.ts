@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-// Foundation spacing / radii / shadow tokens, mirroring the Feeling Mindful
+// Foundation spacing / radii / shadow tokens, mirroring the shared web
 // design system (ds-tokens.css: --space-*, --radius-*, --shadow-*, --hit-target).
 // Components still inline these values today; migrate to the tokens incrementally
 // so the scale lives in one place.

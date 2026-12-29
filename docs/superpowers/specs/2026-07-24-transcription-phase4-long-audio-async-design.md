@@ -1,7 +1,7 @@
 # Transcription Phase 4 — Long-audio async cloud transcription (Storage + worker + webhook)
 
 Status: **Design approved.** Successor to Phase 3 (`docs/superpowers/specs/2026-07-23-transcription-phase3-cloud-default-consent-design.md`).
-Spans two repos: the app (`goodparts`) and the backend (`feeling-mindful-supabase`).
+Spans two repos: the app (`goodparts`) and the backend (`backend`).
 
 ## 1. Goal
 
@@ -46,10 +46,10 @@ Hybrid: short cloud takes keep today's fast synchronous path; only long takes go
 |---|---|---|
 | Path selector (pure) | `goodparts` `src/services/transcription/asyncTranscriptionState.ts` (new) | `shouldUseAsyncTranscription({ durationSec })` → boolean; threshold-based |
 | Async upload+submit (glue) | `goodparts` `src/services/recording.ts` (extend the durable-queue job action) | Upload WAV to Storage, call `submit_audio_entry`, resolve the pending card |
-| Audio submit RPC | `feeling-mindful-supabase` migration | `submit_audio_entry(...)` — gated insert of a `transcribing` entry + a `transcription` pgmq job |
-| Worker transcription stage | `feeling-mindful-supabase` `worker/src` | `drainTranscription()` — download audio, submit to AssemblyAI with a webhook, delete the object |
-| Completion webhook | `feeling-mindful-supabase` worker route | `POST /webhooks/transcription` — write transcript, hand off to enrichment |
-| Reconciliation | `feeling-mindful-supabase` `pg_cron` + `pg_net` | Poll `transcribing` entries whose webhook never arrived |
+| Audio submit RPC | `backend` migration | `submit_audio_entry(...)` — gated insert of a `transcribing` entry + a `transcription` pgmq job |
+| Worker transcription stage | `backend` `worker/src` | `drainTranscription()` — download audio, submit to AssemblyAI with a webhook, delete the object |
+| Completion webhook | `backend` worker route | `POST /webhooks/transcription` — write transcript, hand off to enrichment |
+| Reconciliation | `backend` `pg_cron` + `pg_net` | Poll `transcribing` entries whose webhook never arrived |
 | Pipeline wiring (client) | `goodparts` pipeline modules | Render a `transcribing` stage before `cleaning` |
 
 The existing enrichment pipeline (`cleaning → … → enriched`) is **untouched** — it starts
@@ -100,7 +100,7 @@ delete is bounded and its own failures are swallowed (Sentry-reported only), so 
 mask the original error or change the retain/retry semantics above. The optimistic entry placeholder (`journalStore.ts`) must accept a
 `transcribing` seed status (it currently hardcodes `received`).
 
-### 5.2 Backend (feeling-mindful-supabase)
+### 5.2 Backend (backend)
 
 - **Migration:**
   - Add `'transcribing'` to the `entry_status` enum, ordered before `received`.

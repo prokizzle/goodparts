@@ -54,17 +54,17 @@ the transcription provider may hold copies until its own retention period ends. 
 is confirmed first and described plainly as irreversible. After deletion the app returns to a clean, usable state rather than
 showing the deleted user's data until the next launch.
 
-**What the account covers across apps (GOO-849, GOO-892, SAT-137).** Export (Settings › Privacy
+**What the account covers across apps (GOO-849, GOO-892).** Export (Settings › Privacy
 & data › Export your data) reads the whole account from the server, not only what the device has
-loaded, and the signed-in delete removes the whole Feeling Mindful account. Both cover anything
+loaded, and the signed-in delete removes the whole account. Both cover anything
 saved to the account in Simple Rituals; data Simple Rituals keeps in its own storage is not
 reached, and the dialog says so. The export list also names BecomingOne history, which an earlier
-BecomingOne build could have saved to the account. BecomingOne and Shanks Awareness Training are
-now anonymous-only and keep reflections and meditation history only on the phone (BOI-42,
-SAT-135, SAT-139), so a GoodParts account can never be theirs. The export list does not name
-Shanks, and the delete dialog names neither app (GOO-1100, wording approved by Nick on
+BecomingOne build could have saved to the account. BecomingOne and the other apps on the shared backend
+are now anonymous-only and keep reflections and meditation history only on the phone (BOI-42),
+so a GoodParts account can never be theirs. The export list does not name the other apps, and
+the delete dialog names none of them (GOO-1100, wording approved by Nick on
 2026-10-15). The dialog's apps and
-nouns come from `account-deletion-scope.json`, where both are marked `keepsDataOnDeviceOnly` and
+nouns come from `account-deletion-scope.json`, where those apps are marked `keepsDataOnDeviceOnly` and
 `inGoodPartsDialog: false`, and its tests fail when the copy and the manifest disagree.
 
 **The privacy explainer.** A dedicated screen states, in the user's own language,

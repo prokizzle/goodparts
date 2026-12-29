@@ -116,7 +116,7 @@ interface Transcriber {
 
 **Do not use** `SFSpeechRecognizer` / `expo-speech-recognition` in either path (1-min cap).
 
-## 5. Backend proxy (cloud path) — lives in `../feeling-mindful-supabase`
+## 5. Backend proxy (cloud path) — lives in `../backend`
 
 Confirmed by scanning the repo: it currently has one Edge Function (`suggest-part-names`), a
 Cloud Run `worker/` (pipeline: cleanup → analyze → detect-persons → embed …), and

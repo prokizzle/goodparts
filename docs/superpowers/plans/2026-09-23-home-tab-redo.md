@@ -10,7 +10,7 @@
 
 **Spec:** `apps/goodparts/docs/superpowers/specs/2026-09-23-home-tab-redo-design.md`
 
-**Linear:** project "Home tab redo: insight + prompt list" (https://linear.app/feelingmindful/project/home-tab-redo-insight-prompt-list-66924ffc4a69), GOO-716 to GOO-723.
+**Linear:** project "Home tab redo: insight + prompt list", GOO-716 to GOO-723.
 
 ## Global Constraints
 

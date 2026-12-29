@@ -217,7 +217,7 @@ export function rowToPart(r: PartRow): Part {
 
 /** Coerce the backend's persons.kind to a Mention.type. The allowlist names the
  *  known server kinds: 'pet'/'place' (GOO-328) and 'situation' (GOO-461, the
- *  mention_kind enum in the feeling-mindful-supabase repo). Anything else —
+ *  mention_kind enum in the backend repo). Anything else —
  *  legacy pre-kind rows, and any enum value newer than this client — degrades
  *  to 'person', the historical default, on purpose: an old client shows a new
  *  kind as a plain person mention rather than crashing or hiding it. ('scenario'

@@ -4,8 +4,8 @@
 **Status:** Design approved (scope: full — OAuth + auto-dedup). Ready for staged build.
 
 Two App-Store blockers. Both span the client (`goodparts`) and the Supabase
-backend (`feeling-mindful-supabase`). The legacy Firebase backend
-(`feeling-mindful-backend`) holds a portable merge/dedup algorithm to reference.
+backend (`backend`). The legacy Firebase backend
+(a separate private repo) holds a portable merge/dedup algorithm to reference.
 
 ---
 
@@ -107,7 +107,7 @@ Flow:
   needed with the native token flow.
 - Settings: account row + profile card driven by the real session, not the stub.
 
-**Backend config (`feeling-mindful-supabase/supabase/config.toml`) + hosted:**
+**Backend config (`backend/supabase/config.toml`) + hosted:**
 - `enable_manual_linking = true` (required for `linkIdentity`).
 - Apple + Google providers configured for **native** (id-token) sign-in.
 - Keep `enable_anonymous_sign_ins = true` (already required for the app to work).
