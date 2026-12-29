@@ -72,7 +72,7 @@ describe('grantConsentRpc, the revoke instant a grant saw (GOO-1015)', () => {
 
 describe('loadAnalyticsRevokeMarker (GOO-1015)', () => {
   it('reads the account\'s GoodParts analytics off marker, as the server holds it', async () => {
-    mockFake.on(table('profiles'), { data: { analytics_revoked_at: { goodparts: '2026-10-09T10:00:00.123456+00:00', shanks: 'x' } } });
+    mockFake.on(table('profiles'), { data: { analytics_revoked_at: { goodparts: '2026-10-09T10:00:00.123456+00:00', other: 'x' } } });
     await expect(loadAnalyticsRevokeMarker('u1')).resolves.toBe('2026-10-09T10:00:00.123456+00:00');
     const call = mockFake.calls[0];
     expect(opArgs(call, 'select')).toEqual(['analytics_revoked_at']);

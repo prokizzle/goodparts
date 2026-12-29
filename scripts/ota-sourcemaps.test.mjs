@@ -145,7 +145,7 @@ test('sentryCliArgs passes org, project and URL explicitly and never a release o
     'sourcemaps',
     'upload',
     '--org',
-    'feeling-mindful',
+    'prokizzle',
     '--project',
     'goodparts-android',
     '--debug-id-reference',

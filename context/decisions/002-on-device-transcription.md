@@ -130,7 +130,7 @@ development runs against an `eas build --profile development` dev client.
 - `CLAUDE.md` and `AGENTS.md` described transcription as realtime ~30 s slices and the
   model as 488 MB — both predating the current implementation. Corrected in the same
   change that added this file, after Copilot flagged the same drift on
-  [PR #187](https://github.com/feeling-mindful/goodparts/pull/187). The stale claim had
+  PR #187 (in the earlier repo). The stale claim had
   already propagated into three other docs. `src/services/recording.ts`,
   `src/services/recordingUtils.ts`, `src/services/whisperDownloadPolicy.ts` and their related
   modules remain authoritative over any prose.

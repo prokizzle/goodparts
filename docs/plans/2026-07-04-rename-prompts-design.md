@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-04
 **Issue:** GOO-296 — Rename prompts: rename-candidate detection + rename-on-answer
-**Repos:** `feeling-mindful-supabase` (Postgres + worker), `goodparts` (Expo/RN app)
+**Repos:** `backend` (Postgres + worker), `goodparts` (Expo/RN app)
 
 ## Problem
 

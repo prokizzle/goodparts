@@ -24,7 +24,7 @@ a switch that could be flipped per build.
 ## Decision
 
 Supabase (Postgres + a worker on Cloud Run, both in the separate
-`feeling-mindful-supabase` repo) is the primary backend. Firebase/Firestore is
+`backend` repo) is the primary backend. Firebase/Firestore is
 retained as a fallback path.
 
 **The switch.** `src/supabase/config.ts` exports

@@ -64,3 +64,6 @@ parallel-research/
 # jj (Jujutsu) colocated VCS state. Git remains the source of truth on the remote;
 # removing this directory (rm -rf .jj/) leaves the git repo untouched.
 .jj/
+
+# Local list for scripts/check-banned-terms.mjs (never commit it)
+.banned-terms

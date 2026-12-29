@@ -18,7 +18,7 @@
  *
  * Pure and dependency-free (types only), so it is tested directly. This is the authority; three
  * copies follow it, since the monorepo has no shared package: the worker's in
- * `backend/worker/src/sentry-scrub.ts`, BecomingOne's (which Shanks Awareness shares) in
+ * `backend/worker/src/sentry-scrub.ts`, BecomingOne's (which another app shares) in
  * `apps/becomingone/src/observability/sentryScrub.ts` and Simple Rituals' in
  * `apps/simplerituals/src/observability/sentryScrub.ts`. Below the header all four are identical
  * but for quote style, which each copy's parity test checks.

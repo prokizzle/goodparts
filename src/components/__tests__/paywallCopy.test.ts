@@ -96,9 +96,9 @@ describe('packageTypeLabel', () => {
   });
 
   it('matches identifiers containing lifetime/annual/monthly', () => {
-    expect(packageTypeLabel('com.feelingmindful.goodparts.lifetime')).toBe('Lifetime');
-    expect(packageTypeLabel('com.feelingmindful.goodparts.annual')).toBe('Annual');
-    expect(packageTypeLabel('com.feelingmindful.goodparts.monthly')).toBe('Monthly');
+    expect(packageTypeLabel('ch.prokes.goodparts.lifetime')).toBe('Lifetime');
+    expect(packageTypeLabel('ch.prokes.goodparts.annual')).toBe('Annual');
+    expect(packageTypeLabel('ch.prokes.goodparts.monthly')).toBe('Monthly');
   });
 
   it('returns the original string for unknown types', () => {
@@ -109,20 +109,20 @@ describe('packageTypeLabel', () => {
 describe('ctaLabel', () => {
   it('returns Get Lifetime for the lifetime product (type + identifier)', () => {
     expect(ctaLabel('LIFETIME')).toBe('Get Lifetime');
-    expect(ctaLabel('com.feelingmindful.goodparts.lifetime')).toBe('Get Lifetime');
+    expect(ctaLabel('ch.prokes.goodparts.lifetime')).toBe('Get Lifetime');
   });
 
   it('returns Subscribe for recurring plans and anything else', () => {
     expect(ctaLabel('ANNUAL')).toBe('Subscribe');
     expect(ctaLabel('MONTHLY')).toBe('Subscribe');
-    expect(ctaLabel('com.feelingmindful.goodparts.annual')).toBe('Subscribe');
+    expect(ctaLabel('ch.prokes.goodparts.annual')).toBe('Subscribe');
     expect(ctaLabel('UNKNOWN')).toBe('Subscribe');
   });
 
   // goodparts-7sf: the trial is on Annual only, and only where the store offers it to this Apple ID.
   it("says 'Start free trial' on Annual when the trial is offered, and 'Subscribe' everywhere else", () => {
     expect(ctaLabel('ANNUAL', true)).toBe('Start free trial');
-    expect(ctaLabel('com.feelingmindful.goodparts.annual', true)).toBe('Start free trial');
+    expect(ctaLabel('ch.prokes.goodparts.annual', true)).toBe('Start free trial');
     expect(ctaLabel('MONTHLY', true)).toBe('Subscribe');
     expect(ctaLabel('LIFETIME', true)).toBe('Get Lifetime');
     expect(ctaLabel('ANNUAL', false)).toBe('Subscribe');

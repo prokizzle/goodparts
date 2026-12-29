@@ -77,7 +77,7 @@ but the admit fails, the orphaned Storage object is deleted only when the failur
 [fail-safe destructive gating](../knowledge/patterns/fail-safe-destructive-gating.md).
 
 The provider account, region, and the `transcribe` Edge Function itself live in the
-separate `feeling-mindful-supabase` repo; this repo holds only the client half.
+separate `backend` repo; this repo holds only the client half.
 
 ## Rationale
 

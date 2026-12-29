@@ -26,8 +26,8 @@ jest.mock('react-native-purchases', () => ({
 jest.mock('../config', () => ({
   ENTITLEMENT_ID: 'GoodParts Pro',
   PRODUCT_IDS: {
-    annual: 'com.feelingmindful.goodparts.annual',
-    monthly: 'com.feelingmindful.goodparts.monthly',
+    annual: 'ch.prokes.goodparts.annual',
+    monthly: 'ch.prokes.goodparts.monthly',
   },
   configureRevenueCat: jest.fn(),
   identifyRevenueCatUser: jest.fn(),

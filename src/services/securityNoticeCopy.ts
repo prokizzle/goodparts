@@ -25,7 +25,7 @@ export const SECURITY_NOTICE_COPY = {
  * CHECK (security_notices_url_check), held again here because a link the app opens is the app's
  * responsibility, whatever the database accepted.
  */
-const NOTICE_URL = /^https:\/\/(www\.)?(goodparts\.ai|feelingmindful\.com)(\/\S*)?$/;
+const NOTICE_URL = /^https:\/\/(www\.)?(goodparts\.ai|nick\.prokes\.ch)(\/\S*)?$/;
 
 /** The notice's link when it is one the banner may open, else null (no link is shown). */
 export function safeNoticeUrl(url: string | null | undefined): string | null {

@@ -54,12 +54,12 @@ describe('parseSessionSource', () => {
 
 describe('funnelProductId and purchaseProps', () => {
   it('maps the two products, with or without a Play base plan', () => {
-    expect(purchaseProps('com.feelingmindful.goodparts.annual')).toEqual({
-      product_id: 'com.feelingmindful.goodparts.annual',
+    expect(purchaseProps('ch.prokes.goodparts.annual')).toEqual({
+      product_id: 'ch.prokes.goodparts.annual',
       period: 'annual',
     });
-    expect(purchaseProps('com.feelingmindful.goodparts.monthly:monthly')).toEqual({
-      product_id: 'com.feelingmindful.goodparts.monthly',
+    expect(purchaseProps('ch.prokes.goodparts.monthly:monthly')).toEqual({
+      product_id: 'ch.prokes.goodparts.monthly',
       period: 'monthly',
     });
   });
@@ -82,8 +82,8 @@ describe('funnelProductId and purchaseProps', () => {
     });
     // iOS: no base plan.
     expect(
-      entitlementProductIdentifier({ productIdentifier: 'com.feelingmindful.goodparts.annual', productPlanIdentifier: null }),
-    ).toBe('com.feelingmindful.goodparts.annual');
+      entitlementProductIdentifier({ productIdentifier: 'ch.prokes.goodparts.annual', productPlanIdentifier: null }),
+    ).toBe('ch.prokes.goodparts.annual');
     expect(entitlementProductIdentifier({ productIdentifier: 'goodparts_pro' })).toBe('goodparts_pro');
   });
 
@@ -95,7 +95,7 @@ describe('funnelProductId and purchaseProps', () => {
   });
 
   it('carries only product_id and period', () => {
-    expect(Object.keys(purchaseProps('com.feelingmindful.goodparts.annual'))).toEqual(['product_id', 'period']);
+    expect(Object.keys(purchaseProps('ch.prokes.goodparts.annual'))).toEqual(['product_id', 'period']);
   });
 });
 

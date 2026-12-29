@@ -40,10 +40,10 @@ describe('sanitizePostHogProperties', () => {
     expect(sanitizePostHogProperties('paywall_viewed', { source: 'trial_gate' })).toEqual({ source: 'trial_gate' });
     expect(
       sanitizePostHogProperties('purchase_completed', {
-        product_id: 'com.feelingmindful.goodparts.annual',
+        product_id: 'ch.prokes.goodparts.annual',
         period: 'annual',
       }),
-    ).toEqual({ product_id: 'com.feelingmindful.goodparts.annual', period: 'annual' });
+    ).toEqual({ product_id: 'ch.prokes.goodparts.annual', period: 'annual' });
   });
 
   it('drops a key the event does not define, even one another event defines', () => {

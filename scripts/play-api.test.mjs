@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PACKAGE_NAME, callApi, resolvePackageName, withEdit } from './lib/play-api.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SR = 'com.feelingmindful.simplerituals';
+const SR = 'ch.prokes.simplerituals';
 const realFetch = globalThis.fetch;
 
 afterEach(() => {
@@ -27,7 +27,7 @@ function stubFetch() {
 }
 
 test('defaults to GoodParts when nothing names a package', () => {
-  assert.equal(DEFAULT_PACKAGE_NAME, 'com.feelingmindful.goodparts');
+  assert.equal(DEFAULT_PACKAGE_NAME, 'ch.prokes.goodparts');
   assert.equal(resolvePackageName(['node', 'x'], {}), DEFAULT_PACKAGE_NAME);
 });
 
@@ -66,8 +66,8 @@ test('callApi addresses the default package unless told otherwise', async () => 
   const calls = stubFetch();
   await callApi('t', 'GET', 'edits/e1/tracks');
   await callApi('t', 'GET', 'edits/e1/tracks', { packageName: SR });
-  assert.match(calls[0].url, /\/applications\/com\.feelingmindful\.goodparts\/edits\/e1\/tracks$/);
-  assert.match(calls[1].url, /\/applications\/com\.feelingmindful\.simplerituals\/edits\/e1\/tracks$/);
+  assert.match(calls[0].url, /\/applications\/ch\.prokes\.goodparts\/edits\/e1\/tracks$/);
+  assert.match(calls[1].url, /\/applications\/ch\.prokes\.simplerituals\/edits\/e1\/tracks$/);
 });
 
 test('callApi names the package in a permission failure', async () => {
@@ -102,17 +102,17 @@ test('play-status names the package it reads before anything else', () => {
   assert.match(flagged.stderr, /No Play service account/);
 
   const fromEnv = runScript('play-status.mjs', ['--json'], { PLAY_PACKAGE_NAME: SR });
-  assert.match(fromEnv.stderr, /Reading Play state for com\.feelingmindful\.simplerituals/);
+  assert.match(fromEnv.stderr, /Reading Play state for ch\.prokes\.simplerituals/);
   assert.equal(fromEnv.stdout, '');
 
   const byDefault = runScript('play-status.mjs', []);
-  assert.match(byDefault.stderr, /Reading Play state for com\.feelingmindful\.goodparts/);
+  assert.match(byDefault.stderr, /Reading Play state for ch\.prokes\.goodparts/);
 });
 
 test('play-promote prints the package and rejects a bad one before reading the key', () => {
   const ok = runScript('play-promote.mjs', ['--package', SR, '--track', 'alpha', '--version-code', '3']);
   assert.equal(ok.status, 1);
-  assert.match(ok.stdout, /^Play app: com\.feelingmindful\.simplerituals$/m);
+  assert.match(ok.stdout, /^Play app: ch\.prokes\.simplerituals$/m);
   assert.match(ok.stderr, /No Play service account/);
 
   const bad = runScript('play-promote.mjs', ['--package', 'nope', '--track', 'alpha', '--version-code', '3']);
@@ -124,7 +124,7 @@ test('play-promote prints the package and rejects a bad one before reading the k
 test('play-promote honours --package=<name>', () => {
   const result = runScript('play-promote.mjs', [`--package=${SR}`, '--track', 'alpha', '--version-code', '3']);
   assert.match(result.stdout + result.stderr, new RegExp(SR.replaceAll('.', '\\.')));
-  assert.doesNotMatch(result.stdout + result.stderr, /com\.feelingmindful\.goodparts/);
+  assert.doesNotMatch(result.stdout + result.stderr, /ch\.prokes\.goodparts/);
 });
 
 test('play-promote still refuses production for any package', () => {

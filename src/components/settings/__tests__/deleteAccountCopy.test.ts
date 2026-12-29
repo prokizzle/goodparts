@@ -103,19 +103,19 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
   // message may belong to a different app.
   const clauses = dialogMessage.split(/;|\. /);
   const clauseNaming = (app: string) => clauses.find((clause) => clause.includes(app));
-  // GOO-1100: BecomingOne and Shanks are anonymous-only (BOI-42, SAT-139), so a GoodParts account
+  // GOO-1100: BecomingOne is anonymous-only, so a GoodParts account
   // can never be one of theirs. delete_account still clears their tables, but the dialog names
   // only the apps that can share this account.
   const named = accountDeletionScope.apps.filter((app) => app.inGoodPartsDialog !== false);
   const unnamed = accountDeletionScope.apps.filter((app) => app.inGoodPartsDialog === false);
 
-  it('says the whole Feeling Mindful account goes, not only GoodParts', () => {
-    expect(dialogMessage).toMatch(/Feeling Mindful account/);
+  it('says the whole account goes, not only GoodParts', () => {
+    expect(dialogMessage).toMatch(/account/);
   });
 
   it('opens with the wording Nick approved on 2026-10-15 (GOO-1100)', () => {
     expect(dialogMessage.startsWith(
-      'This permanently deletes your Feeling Mindful account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; and any rituals and completion history saved to this account in Simple Rituals. Data Simple Rituals keeps in its own storage is not affected; delete it in that app. Backup copies are erased within six months.',
+      'This permanently deletes your account and everything saved to it: your GoodParts entries, parts, the people you have mentioned, and your insights; and any rituals and completion history saved to this account in Simple Rituals. Data Simple Rituals keeps in its own storage is not affected; delete it in that app. Backup copies are erased within six months.',
     )).toBe(true);
   });
 
@@ -135,8 +135,8 @@ describe('deleteAccountCopy — whole-account scope (GOO-849)', () => {
   });
 
   it('leaves out the apps that keep nothing in the GoodParts account', () => {
-    // BecomingOne and Shanks are anonymous-only; The Roster keeps its journal on the phone (goodparts-uxd).
-    expect(unnamed.map((app) => app.app)).toEqual(['BecomingOne', 'Shanks Awareness Training', 'The Roster']);
+    // BecomingOne and Meditation are anonymous-only; The Roster keeps its journal on the phone (goodparts-uxd).
+    expect(unnamed.map((app) => app.app)).toEqual(['BecomingOne', 'Meditation', 'The Roster']);
     for (const app of unnamed) {
       expect(dialogMessage).not.toContain(app.app);
     }

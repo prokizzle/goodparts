@@ -1,7 +1,7 @@
 # 021 — Summary-only Session Prep generator
 
 **Status:** Parked, 2026-09-25, by owner decision: do not build as specced
-([GOO-602 comment](https://linear.app/feelingmindful/issue/GOO-602/10x-session-prep-packet-revocable-summary-only-share-for-therapy#comment-486a6f55)).
+(GOO-602 comment).
 It was accepted for GOO-612 on 2026-09-20. Parent: GOO-602.
 
 Every field in the packet is an AI inference, and its value depends on a therapist. Therapists wary

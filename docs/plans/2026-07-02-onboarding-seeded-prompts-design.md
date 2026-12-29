@@ -75,7 +75,7 @@ showing real, entry-confirmed parts. The seed retires naturally once real
 No changes to the Parts tab, analysis, or `journalStore` schema — the seed lives
 entirely in the prompt layer.
 
-## Backend (`feeling-mindful-supabase`, separate repo)
+## Backend (separate repo)
 
 - New `seed_prompts(p_first_part text, p_focus text)` RPC → enqueues/handles a
   seed job that reuses the `suggest-prompts` stage's model + `llm_calls` cost

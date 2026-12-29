@@ -6,8 +6,8 @@ import { ANDROID_PRODUCT_IDS, IOS_PRODUCT_IDS, paywallProductIds, productIdsFor 
 describe('productIdsFor', () => {
   it('names the App Store products on iOS', () => {
     expect(productIdsFor('ios')).toEqual({
-      annual: 'com.feelingmindful.goodparts.annual',
-      monthly: 'com.feelingmindful.goodparts.monthly',
+      annual: 'ch.prokes.goodparts.annual',
+      monthly: 'ch.prokes.goodparts.monthly',
     });
   });
 
@@ -26,7 +26,7 @@ describe('productIdsFor', () => {
 
 describe('paywallProductIds', () => {
   it('asks each store for its own two products, annual first', () => {
-    expect(paywallProductIds('ios')).toEqual(['com.feelingmindful.goodparts.annual', 'com.feelingmindful.goodparts.monthly']);
+    expect(paywallProductIds('ios')).toEqual(['ch.prokes.goodparts.annual', 'ch.prokes.goodparts.monthly']);
     expect(paywallProductIds('android')).toEqual(['goodparts_pro:annual', 'goodparts_pro:monthly']);
   });
 });

@@ -24,7 +24,7 @@ export const ENTRY_DELETED_REFUSAL = 'entry_deleted';
  * and is wrong. `submit_audio_entry` looks for an existing entry on this exact
  * `audio_object_key` partway through, and on a failed one falls through to
  * re-admit it (20260808000002_entry_subject_reference.sql:391-401 in
- * feeling-mindful-supabase). A raise positioned after that lookup is still
+ * backend). A raise positioned after that lookup is still
  * "pre-insert" — this transaction inserts nothing and rolls back — yet a row
  * committed by an EARLIER transaction may already point at the object. Deleting
  * on such a code strands that entry on missing audio, which is the expensive
@@ -48,7 +48,7 @@ export const ENTRY_DELETED_REFUSAL = 'entry_deleted';
  * added server-side that nobody classified here fails closed.
  *
  * Kept in sync with supabase/manifests/admit-rejection-codes.json in the
- * feeling-mindful-supabase repo, which a CI check there regenerates from the
+ * backend repo, which a CI check there regenerates from the
  * migrations — see the manifest test alongside this module.
  */
 /**

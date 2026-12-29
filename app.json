@@ -83,7 +83,7 @@
         "@sentry/react-native",
         {
           "project": "goodparts-ios",
-          "organization": "feeling-mindful"
+          "organization": "prokizzle"
         }
       ],
       [
@@ -117,7 +117,7 @@
     "ios": {
       "supportsTablet": false,
       "usesAppleSignIn": true,
-      "bundleIdentifier": "com.feelingmindful.goodparts",
+      "bundleIdentifier": "ch.prokes.goodparts",
       "icon": "./assets/app-icon.icon",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
@@ -253,7 +253,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.feelingmindful.goodparts",
+      "package": "ch.prokes.goodparts",
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS"

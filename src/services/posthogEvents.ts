@@ -42,8 +42,8 @@ export type SafePostHogEventName = (typeof SAFE_POSTHOG_EVENT_NAMES)[number];
  * them equal to `IOS_PRODUCT_IDS` and `ANDROID_PRODUCT_IDS`. Anything else is reported as `other`.
  */
 export const FUNNEL_PRODUCT_IDS = [
-  'com.feelingmindful.goodparts.annual',
-  'com.feelingmindful.goodparts.monthly',
+  'ch.prokes.goodparts.annual',
+  'ch.prokes.goodparts.monthly',
   'goodparts_pro.annual',
   'goodparts_pro.monthly',
   'other',

@@ -152,7 +152,7 @@ export async function loadEntryFindings(entryId: string): Promise<EntryFindings 
  * for almost every row that exists: the column post-dates them and is never
  * back-filled.
  *
- * The vault's appearance read selects `entry_parts.stance` (feeling-mindful-supabase#127,
+ * The vault's appearance read selects `entry_parts.stance` (backend#127,
  * present in production), so there is deliberately no retry-without-stance fallback.
  */
 export async function loadPartAppearances(

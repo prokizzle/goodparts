@@ -45,7 +45,7 @@ screen does not need to fetch them.
 ## Release requirement
 
 This adds `react-native-legal` 1.8.1 and its native dependencies. All three apps require new
-store binaries. BecomingOne moves from appVersion to fingerprint; GoodParts and Shanks
+store binaries. BecomingOne moves from appVersion to fingerprint; GoodParts and the third app
 retain fingerprint policy. All three fingerprints include the emitted notices so a dependency
 change cannot reach an older binary with stale attribution. App-code-only OTAs still work. No build submission or release is part of this issue.
 
@@ -53,7 +53,7 @@ change cannot reach an older binary with stale attribution. App-code-only OTAs s
 
 All three apps pass typecheck, their test/coverage gates, both-platform Metro exports and
 source-map attribution checks. GoodParts: 3,917 tests, 100% statements/branches/functions/lines.
-BecomingOne: 364 tests; Shanks: 3 tests. Root license/generator checks and actionlint pass.
+BecomingOne: 364 tests; the third app: 3 tests. Root license/generator checks and actionlint pass.
 
 GoodParts native validation: iOS simulator app build passed with 953 verified notices.
 Android release metadata contains 1,207 entries, no missing license bodies, and embedded
@@ -71,5 +71,3 @@ The before measurement predates this issue; intervening main merges changed no n
 | goodparts | android | `5b7c2ed3412059635bb0921b1a6ac5c03cdf44ed` (191) | `28e36fb1ef9484c4376a85cdcedd4db89eb9f766` (236) |
 | becomingone | ios | `3ef9bb07d60b67301fb7fb109838a0748257bc8d` (141) | `03e41f1dea873d862925179a6752cab233e9fd8f` (186) |
 | becomingone | android | `f5d13b34f7fe9e7b65e9243fb8888ef135183d7f` (140) | `3c64b109e1feecb67ac45317b180b9660aecc8f3` (185) |
-| shanks-awareness | ios | `aeb3ee1ef6cf8f1efda0c700a0adbb70ddff71f6` (109) | `a95306947ba6ce8691bb86ac5c726eeaa4c7ff83` (154) |
-| shanks-awareness | android | `c51e15c862e9fc8073b90e5f3206f425de93a462` (109) | `2dad6033108b20050784f2ea3570d7539d95de11` (154) |

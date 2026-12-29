@@ -241,7 +241,7 @@ export function licenseOf(entry) {
  *
  * That exclusion is deliberate twice over. For the license gate, our own code is not a
  * dependency whose license we are policing. For the inventory that feeds a notices screen it
- * matters more: `@feelingmindful/meditation-audio` and `meditation-popup` appear here as
+ * matters more: `@prokizzle/meditation-audio` and `meditation-popup` appear here as
  * `link: true` entries pointing at `packages/...` and `../becomingone/packages/...`, and
  * they are first-party proprietary modules. Listing them as third-party notices would
  * publish our own code to users under whatever their package.json happens to declare.
@@ -343,7 +343,7 @@ export function checkLockfiles(lockfiles, { allowed = ALLOWED, exceptions = EXCE
  * Every installed third-party package, grouped by the lockfile it came from.
  *
  * Grouped rather than flattened because the surfaces ship separately: GoodParts, BecomingOne
- * and Shanks Awareness are three store binaries with three dependency sets, and each one's
+ * and a third app are three store binaries with three dependency sets, and each one's
  * notices screen must list its own. Flattening here would force the caller to re-separate.
  *
  * Ordering is stable and TOTAL, so a regenerated inventory diffs against the last one instead

@@ -134,7 +134,7 @@ Answers below are what the app actually does — check them against
   Deleting does not cancel a Google Play subscription (GOO-891). Play also
   requires a **web URL** for deletion requests for any app that supports account creation:
   publish/confirm one alongside the privacy policy before the production submission.
-- **Privacy policy URL:** `https://feelingmindful.com/apps/good-parts/privacy`.
+- **Privacy policy URL:** `https://nick.prokes.ch`.
 - **Health apps declaration:** GoodParts is a journaling app, not a medical device and not a
   health-data (Health Connect) consumer; declare accordingly and keep store copy clear of
   clinical claims (the same constraint as App Store 1.4.1).
@@ -145,7 +145,7 @@ Answers below are what the app actually does — check them against
 
 ## 4. In-app products ↔ RevenueCat
 
-| Play Console subscription (package `com.feelingmindful.goodparts`) | Base plan | RevenueCat product (GoodParts (Android) app) |
+| Play Console subscription (package `ch.prokes.goodparts`) | Base plan | RevenueCat product (GoodParts (Android) app) |
 |---|---|---|
 | `goodparts_pro` | `annual` (P1Y), active | `goodparts_pro:annual`, in the **Current** offering's `$rc_annual` |
 | `goodparts_pro` | `monthly` (P1M), active | `goodparts_pro:monthly`, in the **Current** offering's `$rc_monthly` |
@@ -202,7 +202,7 @@ sandbox purchases to work.
 
 ## 6. Production access for a new developer account
 
-**This account is exempt.** The Play developer account behind `com.feelingmindful.goodparts`
+**This account is exempt.** The Play developer account behind `ch.prokes.goodparts`
 is an **organisation** account (confirmed 2026-09-16), and the requirement below applies only
 to personal accounts. There is no 12-tester, 14-day gate on the way to production here.
 

@@ -16,7 +16,7 @@ This records the decision so the next person finds it rather than re-deriving it
 re-deriving it, and shipping the value.
 
 The enum today, in `20260621000001_init_schema.sql:18` of the
-[`feeling-mindful-supabase`](004-backend-supabase-over-firebase.md) repository:
+[`backend`](004-backend-supabase-over-firebase.md) repository:
 
 ```sql
 create type public.role_category as enum

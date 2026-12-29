@@ -76,7 +76,7 @@ test('arguments refuse an app that is not a plain directory name under apps/', (
   assert.throws(() => parseArgs(['../backend']), /app/);
   assert.throws(() => parseArgs(['apps/simplerituals']), /app/);
   assert.throws(() => parseArgs(['Simple Rituals']), /app/);
-  assert.equal(parseArgs(['shanks-awareness']).app, 'shanks-awareness');
+  assert.equal(parseArgs(['other-app']).app, 'other-app');
 });
 
 test('arguments refuse an identity that could break the quoted xcargs', () => {

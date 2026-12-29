@@ -68,7 +68,7 @@ Its doc records why the key exists at all:
 clientKey?: string,
 ```
 
-**Server side.** The SQL lives in the separate `feeling-mindful-supabase` repo,
+**Server side.** The SQL lives in the separate `backend` repo,
 under `supabase/migrations/`. `submit_entry` gained `p_client_key` backed by a
 partial unique index on `(user_id, client_submit_key)` in
 `20260729000001_submit_entry_idempotent_key.sql`. The audio path had already
@@ -179,7 +179,7 @@ That is the pre-key behaviour, and the only form an un-migrated database has.
 - `src/store/journalStore.ts` — `addEntry` forwards `hooks?.clientKey` to
   `sb.submitEntry`, and its catch deliberately does not attempt client-side
   reconciliation.
-- `feeling-mindful-supabase` repo, `supabase/migrations/` —
+- `backend` repo, `supabase/migrations/` —
   `20260729000001_submit_entry_idempotent_key.sql` (text path, applied to
   production 2026-07-29) and
   `20260724000008_submit_audio_entry_idempotent_retry.sql` (audio path), plus the

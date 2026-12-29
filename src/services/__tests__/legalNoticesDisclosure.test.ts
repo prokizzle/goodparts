@@ -16,7 +16,7 @@ describe('the legal-notices disclosure (GOO-914)', () => {
   // Version 2026-10-30, byte for byte: what a consent attests the person was shown.
   it('is the signed text, whose sha256 the ledger records', () => {
     expect(sha256(Buffer.from(LEGAL_NOTICES_DISCLOSURE_TEXT, 'utf8'))).toBe(
-      '06eb93612ff619513fc8aae29ddfaa4bfd884ea83b7d7068ec6fa514d73b8a95',
+      '9965815faa3a6f669ec3731846178f4ed836e2467c5bfbf2f97222fb5b98cf1f',
     );
     expect(LEGAL_NOTICES_DISCLOSURE_SHA256).toBe(sha256(Buffer.from(LEGAL_NOTICES_DISCLOSURE_TEXT, 'utf8')));
   });
@@ -44,7 +44,7 @@ describe('the legal-notices disclosure (GOO-914)', () => {
       'including notice of a security breach', // the records it covers
       'This is how I choose to be contacted about them', // HBNR 318.5(a)(1): the chosen method
       'an email account and a device that can open email', // hardware and software
-      'on paper instead, free, by writing to privacy@feelingmindful.com', // paper copy and its fee
+      'on paper instead, free, by writing to nick@prokes.ch', // paper copy and its fee
       'You can change this address', // updating the contact
       'turn this off here at any time', // withdrawal
       'After that, notices reach you in the app and on our website', // its consequence
@@ -56,6 +56,8 @@ describe('the legal-notices disclosure (GOO-914)', () => {
   it('requires a version change when the disclosure source changes', () => {
     // Update this approved hash/version pair together when legalNoticesDisclosure.ts changes. A
     // shipped wording needs a new version, a new registry row and a migration that seeds it.
+    // The paper-copy address moved to nick@prokes.ch before any release, so the version stays
+    // 2026-10-30 and its registry row and seed migration carry the new hash.
     const approved: Record<string, string> = {
       [PINNED_SOURCE_SHA256]: '2026-10-30',
     };
@@ -64,4 +66,4 @@ describe('the legal-notices disclosure (GOO-914)', () => {
   });
 });
 
-const PINNED_SOURCE_SHA256 = '1f6660fa8e5e49bb7a2a6447f5d461062cb62263c2c4636eb13e6be7ba19f6fc';
+const PINNED_SOURCE_SHA256 = 'cb74940992ed1fcbac94982c270498c116c6d33d33eab618704a054c31eabb9a';

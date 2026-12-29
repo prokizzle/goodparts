@@ -1,6 +1,6 @@
 # Cloud Transcription (Phase 2) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax. **This plan spans TWO repos** — the app (`goodparts`, current dir) and the backend (`../feeling-mindful-supabase`). Each repo's tasks commit in that repo.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax. **This plan spans TWO repos** — the app (`goodparts`, current dir) and the backend (`../backend`). Each repo's tasks commit in that repo.
 
 **Goal:** Add the `cloudAssemblyAI` transcription engine — a new Supabase `transcribe` Edge Function (holds the key, upload→transcribe→**discard**, no audio at rest) plus the client-side `Transcriber` impl — wired in **behind an off-by-default flag** so nothing ships to users until Phase 3/4.
 
@@ -16,7 +16,7 @@
 - **Off-by-default flag:** the `cloudAssemblyAI` engine is selectable ONLY when `EXPO_PUBLIC_CLOUD_TRANSCRIBE === 'true'`. Default (unset/any other value) → whisper, unchanged. Phase 3 replaces the flag with the user's onboarding choice.
 - **Edge Function structure (match `suggest-part-names`):** `index.ts` = `Deno.serve(handler)`; all logic + pure helpers in `handler.ts`; unit tests in `index.test.ts` importing the pure helpers WITHOUT starting a server. CORS block copied. Pin `npm:@supabase/supabase-js@2.45.0`.
 - **App coverage:** `coverageThreshold` is 100% on collected `.ts`. `src/services/transcription/*.ts` is collected → 100% required. Keep the network/`supabase.functions.invoke` glue in a thin file and factor the testable logic (request shaping, response parsing, base64) into pure functions with 100% tests. If a file is unavoidably all-glue, add it to `collectCoverageFrom`'s ignore list in `package.json` with a one-line justification — but prefer extracting pure helpers.
-- **Backend tests:** run with `deno test` (match how `suggest-part-names/index.test.ts` is run in that repo's CI — check `../feeling-mindful-supabase/.github` / `AGENTS.md`).
+- **Backend tests:** run with `deno test` (match how `suggest-part-names/index.test.ts` is run in that repo's CI — check `../backend/.github` / `AGENTS.md`).
 - TypeScript: no `any`; `interface` for shapes, `type` for unions.
 
 ## Prerequisites (human — needed to RUN, not to build/test)
@@ -29,7 +29,7 @@
 
 ### Task 1: AssemblyAI request/response pure helpers (Edge Function)
 
-**Repo:** `../feeling-mindful-supabase`
+**Repo:** `../backend`
 
 **Files:**
 - Create: `supabase/functions/transcribe/handler.ts` (pure helpers only in this task)
@@ -118,7 +118,7 @@ Deno.test('parseTranscriptText passes through queued/processing', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run (from `../feeling-mindful-supabase`): `deno test supabase/functions/transcribe/index.test.ts`
+Run (from `../backend`): `deno test supabase/functions/transcribe/index.test.ts`
 Expected: FAIL — cannot find `./handler.ts`.
 
 - [ ] **Step 3: Write the pure helpers**
@@ -184,7 +184,7 @@ export function parseTranscriptText(
 Run: `deno test supabase/functions/transcribe/index.test.ts`
 Expected: PASS (all cases).
 
-- [ ] **Step 5: Commit** (in `../feeling-mindful-supabase`)
+- [ ] **Step 5: Commit** (in `../backend`)
 
 ```bash
 git add supabase/functions/transcribe/handler.ts supabase/functions/transcribe/index.test.ts
@@ -195,7 +195,7 @@ git commit -m "feat(transcribe): AssemblyAI request/response pure helpers"
 
 ### Task 2: The `transcribe` Edge Function handler + entrypoint
 
-**Repo:** `../feeling-mindful-supabase`
+**Repo:** `../backend`
 
 **Files:**
 - Modify: `supabase/functions/transcribe/handler.ts` (add the `handler` + a pure `pollPlan` helper)
@@ -548,7 +548,7 @@ git commit -m "feat(transcription): flag-gate cloudAssemblyAI engine (off by def
 
 ## Manual verification (after Task 4, needs the prerequisites)
 
-- [ ] `supabase functions deploy transcribe` (in `../feeling-mindful-supabase`); `supabase secrets set ASSEMBLYAI_API_KEY=…`.
+- [ ] `supabase functions deploy transcribe` (in `../backend`); `supabase secrets set ASSEMBLYAI_API_KEY=…`.
 - [ ] Build a dev client with `EXPO_PUBLIC_CLOUD_TRANSCRIBE=true`; record a short entry → confirm it transcribes via the cloud path (check function logs: upload→transcript→delete; no audio retained).
 - [ ] Build WITHOUT the flag → confirm it still uses on-device whisper (download + transcribe), unchanged.
 - [ ] Record a long (~5-min) entry with the flag on → confirm the poll completes and text returns.
@@ -565,4 +565,4 @@ git commit -m "feat(transcription): flag-gate cloudAssemblyAI engine (off by def
 - **Spec coverage:** doc §5 (Edge Function proxy, upload→transcribe→discard, key server-side, JWT auth) → Tasks 1-2. doc §4 (`cloudAssemblyAI` Transcriber impl) → Task 3. doc §9.2 ("behind a flag") → Task 4. Provider = AssemblyAI EU (§2/§3a) → Global Constraints + Task 1. ✓
 - **Placeholders:** none — every step has complete code. The one judgment point (Task 3 coverage-exclusion vs pure-helper split) is explicitly decided by an observable test result, not left vague. ✓
 - **Type consistency:** `Transcriber`/`TranscribeOptions`/`TranscriberId` match Phase 1's shipped types; `activeTranscriberId(storedChoice?)` signature preserved (Task 4 only changes its internal `available` source); `parseTranscribeResponse`/`parseTranscriptText`/`pollPlan`/request-builder signatures consistent across their tasks. ✓
-- **Cross-repo:** Tasks 1-2 commit in `../feeling-mindful-supabase`; Tasks 3-4 in `goodparts`. Each task names its repo. ✓
+- **Cross-repo:** Tasks 1-2 commit in `../backend`; Tasks 3-4 in `goodparts`. Each task names its repo. ✓

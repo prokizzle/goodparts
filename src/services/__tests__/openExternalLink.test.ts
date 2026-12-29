@@ -13,8 +13,8 @@ import {
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 jest.mock('../sentry', () => ({ addAppBreadcrumb: jest.fn() }));
 
-const TERMS_URL = 'https://feelingmindful.com/apps/good-parts/terms';
-const PRIVACY_URL = 'https://feelingmindful.com/apps/good-parts/privacy';
+const TERMS_URL = 'https://nick.prokes.ch';
+const PRIVACY_URL = 'https://nick.prokes.ch';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -39,13 +39,13 @@ beforeEach(() => {
 
 describe('isWebUrl', () => {
   it.each([
-    ['https://feelingmindful.com/apps/good-parts/privacy', true],
+    ['https://nick.prokes.ch', true],
     ['http://example.com', true],
-    ['HTTPS://SUPPORT.FEELINGMINDFUL.COM', true],
+    ['HTTPS://NICK.PROKES.CH', true],
     ['mailto:someone@example.com', false],
     ['app-settings:', false],
-    ['market://details?id=com.feelingmindful.goodparts', false],
-    ['httpsfeelingmindful.com', false],
+    ['market://details?id=ch.prokes.goodparts', false],
+    ['httpsnick.prokes.ch', false],
   ])('%s is a web URL: %s', (url, expected) => {
     expect(isWebUrl(url)).toBe(expected);
   });

@@ -4,10 +4,10 @@ import type { Event, User } from '@sentry/core';
  * The id Sentry groups GoodParts events by (GOO-1016).
  *
  * Sentry never receives the Supabase uid. Every app shares one sign-in, so a raw uid on events
- * would let one person's Sentry data be joined across GoodParts, BecomingOne, Shanks and Simple
- * Rituals. What it gets instead is a random id minted on this device for GoodParts alone: `gp-`
- * and 32 hex digits, so it can never be mistaken for a uid. It is not derived from the uid in any
- * way, so nothing outside this install can map one to the other.
+ * would let one person's Sentry data be joined across GoodParts, BecomingOne, Simple Rituals and
+ * the other apps on the project. What it gets instead is a random id minted on this device for
+ * GoodParts alone: `gp-` and 32 hex digits, so it can never be mistaken for a uid. It is not
+ * derived from the uid in any way, so nothing outside this install can map one to the other.
  *
  * Lifetime: stable for one account on one install, so per-user grouping keeps working across
  * launches. A different uid gets a fresh id, so two accounts used on one device are not linked

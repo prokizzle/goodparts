@@ -19,7 +19,7 @@ function sdkEvent(event: string, own: Record<string, unknown> = {}) {
       $device_model: 'iPhone16,1',
       $device_manufacturer: 'Apple',
       $app_name: 'GoodParts',
-      $app_namespace: 'com.feelingmindful.goodparts',
+      $app_namespace: 'ch.prokes.goodparts',
       $locale: 'en-US',
       $timezone: 'America/Los_Angeles',
       $screen_width: 393,

@@ -17,7 +17,7 @@ import { supabase } from './config';
 import { AuthCancelledError } from './nativeIdentityTokens';
 
 /** The bundle id the GoodParts app signs in with; the function's client registry is keyed on it. */
-export const GOODPARTS_APPLE_CLIENT_ID = 'com.feelingmindful.goodparts';
+export const GOODPARTS_APPLE_CLIENT_ID = 'ch.prokes.goodparts';
 export const APPLE_REVOKE_FUNCTION = 'apple-revoke';
 
 /** `mismatch`: the code came from a different Apple ID. `unavailable`: anything else. */

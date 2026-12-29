@@ -21,9 +21,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The app these tools read and change when nothing else is named. Simple Rituals
-// (com.feelingmindful.simplerituals) lives on the same Play account, so `--package <name>` or
+// (ch.prokes.simplerituals) lives on the same Play account, so `--package <name>` or
 // PLAY_PACKAGE_NAME selects another app; the service account needs access to that app as well.
-export const DEFAULT_PACKAGE_NAME = 'com.feelingmindful.goodparts';
+export const DEFAULT_PACKAGE_NAME = 'ch.prokes.goodparts';
 
 // Play's applicationId shape: two or more dot-separated segments, each starting with a letter.
 // Checked before any request, so a typo is reported as a typo and not as a 404 from Play.
@@ -44,7 +44,7 @@ export function resolvePackageName(argv = process.argv, env = process.env) {
   if (index !== -1 || inline !== undefined) {
     const value = index !== -1 ? argv[index + 1] : inline.slice('--package='.length);
     if (value === undefined || value.startsWith('--') || value.trim() === '') {
-      throw new Error('--package needs a Play package name, e.g. --package com.feelingmindful.simplerituals.');
+      throw new Error('--package needs a Play package name, e.g. --package ch.prokes.simplerituals.');
     }
     name = value.trim();
   } else {

@@ -19,7 +19,7 @@ jest.mock('react-native-purchases', () => ({
 afterEach(() => jest.clearAllMocks());
 
 const pkg = { identifier: '$rc_annual' };
-const product = { identifier: 'com.feelingmindful.goodparts.annual' };
+const product = { identifier: 'ch.prokes.goodparts.annual' };
 const offering = (availablePackages: unknown[]) => ({ identifier: 'default', availablePackages });
 
 const CONFIG_MESSAGE =
@@ -86,8 +86,8 @@ describe('loadPaywallProducts', () => {
       failure: null,
     });
     expect(mockGetProducts).toHaveBeenCalledWith([
-      'com.feelingmindful.goodparts.annual',
-      'com.feelingmindful.goodparts.monthly',
+      'ch.prokes.goodparts.annual',
+      'ch.prokes.goodparts.monthly',
     ]);
   });
 

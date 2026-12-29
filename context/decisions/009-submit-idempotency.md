@@ -54,7 +54,7 @@ information to recognise a repeat of a submission it has already admitted.
 `submit_entry` accepts an optional client-supplied idempotency key,
 `p_client_key`, stored as `entries.client_submit_key` and enforced by a
 **partial unique index on `(user_id, client_submit_key)`** (migration
-`20260729000001_submit_entry_idempotent_key`, in the `feeling-mindful-supabase`
+`20260729000001_submit_entry_idempotent_key`, in the `backend`
 repo; applied to production 2026-07-29). A repeat submit with the same key
 returns the entry the server already admitted instead of creating a second one.
 

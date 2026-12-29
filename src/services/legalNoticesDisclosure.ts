@@ -28,7 +28,7 @@ export const LEGAL_NOTICES_DISCLOSURE_LINES: readonly string[] = [
   'I agree to receive legal notices about my GoodParts data by email at this address, including notice of a security breach. This is how I choose to be contacted about them.',
   `${LEGAL_NOTICES_BULLET}Only legal notices go here: no marketing, and nothing from your journal.`,
   `${LEGAL_NOTICES_BULLET}You'll need an email account and a device that can open email. If you can read this screen, you can read them.`,
-  `${LEGAL_NOTICES_BULLET}You can ask for any notice on paper instead, free, by writing to privacy@feelingmindful.com.`,
+  `${LEGAL_NOTICES_BULLET}You can ask for any notice on paper instead, free, by writing to nick@prokes.ch.`,
   `${LEGAL_NOTICES_BULLET}You can change this address or turn this off here at any time. Turning it off doesn't undo notices already sent. After that, notices reach you in the app and on our website.`,
 ];
 

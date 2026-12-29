@@ -23,7 +23,7 @@ const optionsOf = (name: string) => (plugins[indexOf(name)] as [string, Record<s
 // the auth token left to SENTRY_AUTH_TOKEN as EAS supplies it.
 const SENTRY_PLUGIN_OUTPUT = [
   'defaults.url=https://sentry.io/',
-  'defaults.org=feeling-mindful',
+  'defaults.org=prokizzle',
   'defaults.project=goodparts-ios',
   '# Using SENTRY_AUTH_TOKEN environment variable',
 ].join('\n');
@@ -32,7 +32,7 @@ describe('Sentry source-map project contract (GOO-498)', () => {
   it('keeps iOS source maps on goodparts-ios', () => {
     expect(optionsOf('@sentry/react-native')).toEqual({
       project: 'goodparts-ios',
-      organization: 'feeling-mindful',
+      organization: 'prokizzle',
     });
   });
 
@@ -45,7 +45,7 @@ describe('Sentry source-map project contract (GOO-498)', () => {
     expect(setSentryProject(SENTRY_PLUGIN_OUTPUT, 'goodparts-android')).toBe(
       [
         'defaults.url=https://sentry.io/',
-        'defaults.org=feeling-mindful',
+        'defaults.org=prokizzle',
         'defaults.project=goodparts-android',
         '# Using SENTRY_AUTH_TOKEN environment variable',
       ].join('\n'),
@@ -67,11 +67,11 @@ describe('Sentry source-map project contract (GOO-498)', () => {
   });
 
   it('appends the project when the file has no project line at all', () => {
-    expect(setSentryProject('defaults.org=feeling-mindful', 'goodparts-android')).toBe(
-      'defaults.org=feeling-mindful\ndefaults.project=goodparts-android\n',
+    expect(setSentryProject('defaults.org=prokizzle', 'goodparts-android')).toBe(
+      'defaults.org=prokizzle\ndefaults.project=goodparts-android\n',
     );
-    expect(setSentryProject('defaults.org=feeling-mindful\n', 'goodparts-android')).toBe(
-      'defaults.org=feeling-mindful\ndefaults.project=goodparts-android\n',
+    expect(setSentryProject('defaults.org=prokizzle\n', 'goodparts-android')).toBe(
+      'defaults.org=prokizzle\ndefaults.project=goodparts-android\n',
     );
     expect(setSentryProject('', 'goodparts-android')).toBe('defaults.project=goodparts-android\n');
   });

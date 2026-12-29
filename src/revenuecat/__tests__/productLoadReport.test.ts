@@ -12,7 +12,7 @@ import type { ProductLoadFailure, ProductSideOutcome } from '../loadPaywallProdu
 import { describeRevenueCatError } from '../errors';
 import type { RevenueCatErrorDetails, RevenueCatUnderlyingError } from '../errors';
 
-const PRODUCT_IDS = ['com.feelingmindful.goodparts.annual', 'com.feelingmindful.goodparts.monthly'];
+const PRODUCT_IDS = ['ch.prokes.goodparts.annual', 'ch.prokes.goodparts.monthly'];
 
 function err(over: Partial<RevenueCatErrorDetails> = {}): RevenueCatErrorDetails {
   return { code: null, readableErrorCode: null, underlyingErrorMessage: null, message: null, underlying: null, ...over };

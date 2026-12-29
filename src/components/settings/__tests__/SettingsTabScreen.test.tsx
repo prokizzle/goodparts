@@ -122,7 +122,7 @@ jest.mock('../../../services/transcription/registry', () => ({ cloudTranscriptio
 jest.mock('../../../services/transcriptionPreference', () => ({ cachedTranscriptionPreference: () => ({ choice: null }) }));
 jest.mock('../../../store/journalStore', () => ({ useJournalStore: jest.fn() }));
 
-const HELP_URL = 'https://feelingmindful.com/support';
+const HELP_URL = 'https://nick.prokes.ch';
 const PLAY_SUBSCRIPTIONS_URL = 'https://play.google.com/store/account/subscriptions';
 
 const mockStore = useJournalStore as unknown as jest.Mock & { getState: jest.Mock };
@@ -263,7 +263,7 @@ describe('SettingsTab', () => {
     await waitFor(() =>
       expect(alert).toHaveBeenCalledWith(
         'Couldn’t open support',
-        'Visit https://feelingmindful.com/support in your browser to contact support.',
+        'Visit https://nick.prokes.ch in your browser to contact support.',
       ),
     );
   });
@@ -277,7 +277,7 @@ describe('SettingsTab', () => {
     await fireEvent.press(screen.getByText('Help & guides'));
 
     await waitFor(() =>
-      expect(alert).toHaveBeenCalledWith('Couldn’t open help', 'Visit https://feelingmindful.com/support in your browser.'),
+      expect(alert).toHaveBeenCalledWith('Couldn’t open help', 'Visit https://nick.prokes.ch in your browser.'),
     );
   });
 
@@ -365,7 +365,7 @@ describe('SettingsTab', () => {
     await waitFor(() =>
       expect(alert).toHaveBeenCalledWith(
         'Couldn’t open support',
-        'Visit https://feelingmindful.com/support in your browser to contact support.',
+        'Visit https://nick.prokes.ch in your browser to contact support.',
       ),
     );
   });
@@ -419,7 +419,7 @@ describe('SettingsTab', () => {
         fireEvent.press(screen.getByText('Restore purchases'));
       });
       await act(async () => {
-        finish({ entitlements: { active: { pro: { productIdentifier: 'com.feelingmindful.goodparts.monthly' } } } });
+        finish({ entitlements: { active: { pro: { productIdentifier: 'ch.prokes.goodparts.monthly' } } } });
       });
 
       expect(mockRestorePurchases).toHaveBeenCalledTimes(1);
@@ -454,11 +454,11 @@ describe('SettingsTab', () => {
       expect(mockTrackRestored).not.toHaveBeenCalled();
 
       mockRestorePurchases.mockResolvedValueOnce({
-        entitlements: { active: { pro: { productIdentifier: 'com.feelingmindful.goodparts.monthly' } } },
+        entitlements: { active: { pro: { productIdentifier: 'ch.prokes.goodparts.monthly' } } },
       });
       await fireEvent.press(screen.getByText('Restore purchases'));
       await waitFor(() => expect(alert).toHaveBeenCalledWith('Restore complete', expect.any(String)));
-      expect(mockTrackRestored.mock.calls).toEqual([['com.feelingmindful.goodparts.monthly']]);
+      expect(mockTrackRestored.mock.calls).toEqual([['ch.prokes.goodparts.monthly']]);
 
       mockRestorePurchases.mockRejectedValueOnce(new Error('offline'));
       await fireEvent.press(screen.getByText('Restore purchases'));

@@ -257,16 +257,16 @@ describe('paywall and purchases', () => {
     grantConsent(consent);
 
     metrics.trackPaywallViewed('upgrade_button');
-    metrics.trackPurchaseStarted('com.feelingmindful.goodparts.annual');
-    metrics.trackPurchaseCompleted('com.feelingmindful.goodparts.annual');
-    metrics.trackPurchaseRestored('com.feelingmindful.goodparts.monthly:monthly');
+    metrics.trackPurchaseStarted('ch.prokes.goodparts.annual');
+    metrics.trackPurchaseCompleted('ch.prokes.goodparts.annual');
+    metrics.trackPurchaseRestored('ch.prokes.goodparts.monthly:monthly');
     await flush();
 
     expect(mockCapture.mock.calls).toEqual([
       ['paywall_viewed', { source: 'upgrade_button' }],
-      ['purchase_started', { product_id: 'com.feelingmindful.goodparts.annual', period: 'annual' }],
-      ['purchase_completed', { product_id: 'com.feelingmindful.goodparts.annual', period: 'annual' }],
-      ['purchase_restored', { product_id: 'com.feelingmindful.goodparts.monthly', period: 'monthly' }],
+      ['purchase_started', { product_id: 'ch.prokes.goodparts.annual', period: 'annual' }],
+      ['purchase_completed', { product_id: 'ch.prokes.goodparts.annual', period: 'annual' }],
+      ['purchase_restored', { product_id: 'ch.prokes.goodparts.monthly', period: 'monthly' }],
     ]);
   });
 });

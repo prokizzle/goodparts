@@ -30,13 +30,13 @@ describe('planRank / sortPlansForDisplay', () => {
 
   it('sorts by product identifier too, since the degraded path has no packageType', () => {
     const byId = [
-      { id: 'com.feelingmindful.goodparts.monthly' },
-      { id: 'com.feelingmindful.goodparts.annual' },
+      { id: 'ch.prokes.goodparts.monthly' },
+      { id: 'ch.prokes.goodparts.annual' },
     ];
 
     expect(sortPlansForDisplay(byId, (p) => p.id).map((p) => p.id)).toEqual([
-      'com.feelingmindful.goodparts.annual',
-      'com.feelingmindful.goodparts.monthly',
+      'ch.prokes.goodparts.annual',
+      'ch.prokes.goodparts.monthly',
     ]);
   });
 
@@ -83,7 +83,7 @@ describe('isRecommendedPlan', () => {
    */
   it('recommends annual and nothing else', () => {
     expect(isRecommendedPlan('ANNUAL')).toBe(true);
-    expect(isRecommendedPlan('com.feelingmindful.goodparts.annual')).toBe(true);
+    expect(isRecommendedPlan('ch.prokes.goodparts.annual')).toBe(true);
     expect(isRecommendedPlan('MONTHLY')).toBe(false);
     expect(isRecommendedPlan('LIFETIME')).toBe(false);
     expect(isRecommendedPlan('mystery')).toBe(false);
@@ -104,7 +104,7 @@ describe('formatPlanPrice', () => {
    */
   it('says "once" for lifetime, and only for lifetime', () => {
     expect(formatPlanPrice('$99.99', 'LIFETIME', null)).toBe('$99.99 once');
-    expect(formatPlanPrice('$99.99', 'com.feelingmindful.goodparts.lifetime', null)).toBe(
+    expect(formatPlanPrice('$99.99', 'ch.prokes.goodparts.lifetime', null)).toBe(
       '$99.99 once',
     );
   });

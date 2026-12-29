@@ -220,7 +220,7 @@ never edits a migration after it lands. There is no down-migration.
 **Data loss.** A migration that deleted or overwrote data cannot be undone by a forward fix. Check
 what backups the project has in the Supabase dashboard (Database → Backups); retention depends on the
 plan. A restore replaces
-the **whole** project, every app that shares it (GoodParts, BecomingOne, Shanks Awareness) and
+the **whole** project, every app that shares it (GoodParts, BecomingOne and the other apps on the project) and
 every write since the backup, so it is a last resort and Nick's call. Prefer reconstructing the lost
 rows from what still holds them (`llm_calls`, `pipeline_jobs`, vendor records) where possible.
 
@@ -230,7 +230,7 @@ for `deploy.sh`. A rollback of either half has to keep the other half working: s
 ## 5. Auth: the custom access token hook
 
 GOO-855 adds `private.custom_access_token_hook`. GoTrue calls it on every token issue and
-refresh, for every app on the project (GoodParts, BecomingOne, Shanks Awareness, the ChatGPT
+refresh, for every app on the project (GoodParts, BecomingOne, the other apps on the project, the ChatGPT
 connector). It stamps an `app` claim from `private.session_apps`. The function itself is shipped
 by a migration (§4), but whether GoTrue calls it is a project setting the owner changes by hand.
 `supabase/config.toml` enables it locally. Production's state is recorded in
@@ -281,7 +281,7 @@ steps, run as `postgres` in the SQL editor, never by a client. No API role holds
 the table, `service_role` included.
 
 **Never allowlist a public client.** A public client (PKCE, no secret,
-`token_endpoint_auth_method = 'none'`) can be driven by any app's code: BecomingOne or Shanks can
+`token_endpoint_auth_method = 'none'`) can be driven by any app's code: BecomingOne or another app can
 run its authorization flow with their own session and receive its tokens. Its `client_id`
 proves nothing about the app. The hook ignores an allowlist row for a public or deleted client,
 so such a row is inert, but it must not be added: it records an approval that does not hold, and
@@ -306,7 +306,7 @@ registration, or a different binding, before it enforces (ADR 022 amendment).
   above, as canonical lowercase text: the hook compares it to `claims.client_id` as exact text, so
   always write `'<client_id>'::uuid::text`, never the raw literal; the table's check constraint
   refuses anything but a lowercase uuid), `app` (`goodparts` for the ChatGPT connector; the check allows `goodparts`,
-  `becomingone`, `shanks`, `simplerituals`) and `approved_by` (who approved it), plus an
+  `becomingone`, `simplerituals` and one key for each other app on the project) and `approved_by` (who approved it), plus an
   optional `note`. `approved_at` defaults to now. GOO-857 must not enforce until the connector's
   confidential `client_id`(s) are listed, or its tokens lose access.
 
@@ -338,6 +338,6 @@ revoking `supabase_auth_admin`'s USAGE on `private` or EXECUTE on the function. 
 rename it: turn the hook off (or point it at the new name) first, confirm, then migrate.
 
 **5c. Confirm.** Sign in and refresh on a GoodParts TestFlight build (and on BecomingOne or
-Shanks and the ChatGPT connector when available). Check Supabase Auth logs for hook errors.
+another app and the ChatGPT connector when available). Check Supabase Auth logs for hook errors.
 With the hook off, a decoded access token has no `app` claim. With it on, a bound GoodParts
 session's token carries `app: "goodparts"` and an unbound one is unchanged.

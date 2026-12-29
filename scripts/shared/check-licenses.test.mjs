@@ -254,7 +254,7 @@ describe('inventory', () => {
           '': { name: 'app' },
           'packages/meditation-audio': { version: '1.0.0', license: 'MIT' },
           '../becomingone/packages/meditation-popup': { version: '1.0.0', license: 'MIT' },
-          'node_modules/@feelingmindful/meditation-audio': { link: true, resolved: 'packages/meditation-audio' },
+          'node_modules/@prokizzle/meditation-audio': { link: true, resolved: 'packages/meditation-audio' },
           'node_modules/real-dep': { version: '1.0.0', license: 'MIT' },
         }),
       },

@@ -103,9 +103,9 @@ describe('revokeAppleSignIn', () => {
   it('sends the GoodParts client id and the fresh code to apple-revoke', async () => {
     await expect(revokeAppleSignIn()).resolves.toBeUndefined();
     expect(APPLE_REVOKE_FUNCTION).toBe('apple-revoke');
-    expect(GOODPARTS_APPLE_CLIENT_ID).toBe('com.feelingmindful.goodparts');
+    expect(GOODPARTS_APPLE_CLIENT_ID).toBe('ch.prokes.goodparts');
     expect(mockInvoke).toHaveBeenCalledWith('apple-revoke', {
-      body: { client_id: 'com.feelingmindful.goodparts', authorization_code: CODE },
+      body: { client_id: 'ch.prokes.goodparts', authorization_code: CODE },
     });
   });
 

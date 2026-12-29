@@ -47,7 +47,7 @@ const FOOTER_LINK_SLOP = hitSlopToReach(HitTarget, 16);
 export const PURCHASE_FAILED = 'Purchase could not be completed. Please try again.';
 export const RESTORE_NONE = 'No active subscription was found to restore.';
 export const RESTORE_FAILED = 'Restore could not be completed. Please try again.';
-export const LINK_FAILED = "Couldn't open link. Please try again, or visit feelingmindful.com.";
+export const LINK_FAILED = "Couldn't open link. Please try again, or visit nick.prokes.ch.";
 /** Placeholder cards while plans load: the usual monthly + annual pair. */
 const PLAN_SKELETON_COUNT = 2;
 
@@ -269,7 +269,7 @@ export function PaywallView({ onDismiss, source, reveal, presentation = 'fullScr
             </Text>
           </TouchableOpacity>
           <TouchableOpacity activeOpacity={ActiveOpacity}
-            onPress={() => openLink('https://feelingmindful.com/apps/good-parts/terms')}
+            onPress={() => openLink('https://nick.prokes.ch')}
             accessibilityRole="link"
             hitSlop={FOOTER_LINK_SLOP}
           >

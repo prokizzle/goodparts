@@ -28,7 +28,7 @@ Canonical metadata is in [metadata](metadata/); exact reviewer instructions are 
 - Removed “or type” from the entry instruction: this is a voice-journaling app.
 - Set privacy policy to `https://goodparts.ai/privacy` and privacy choices to
   `https://goodparts.ai/consumer-health-privacy`. Both returned HTTP 200; both name AssemblyAI
-  and the privacy contact. The previous feelingmindful.com privacy URL redirects to the
+  and the privacy contact. The previous privacy URL redirects to the
   canonical policy.
 - Replaced the ~488 MB download, on-device-only and live-transcription review instructions
   with cloud processing after Stop, AssemblyAI (EU), and Vercel AI Gateway. Clarified anonymous
@@ -63,8 +63,8 @@ incidental fact a user might mention as a separately collected data type.
 ## Coordination and release boundary
 
 Both GoodParts Premium products still report **READY_TO_SUBMIT**:
-`com.feelingmindful.goodparts.monthly` ($4.99 USD) and
-`com.feelingmindful.goodparts.annual` ($34.99 USD). GOO-574 continues to own their review and
+`ch.prokes.goodparts.monthly` ($4.99 USD) and
+`ch.prokes.goodparts.annual` ($34.99 USD). GOO-574 continues to own their review and
 purchase-readiness work. No subscription, build attachment, review submission or release was
 changed. The version remains REJECTED with build 96; metadata correction is not a resubmission
 or launch approval. GOO-673's separate launch decision remains outstanding.
